@@ -208,3 +208,49 @@
   No, dedupe, non-active / bot / district / gold / off-pool drops, 2p discard step and
   second pick, `btnReady` fallback, phase-change / reset / bot-takeover auto-hide, and
   timer expiry locking in hand or area cards (hand preferred) vs. random fallback.
+
+## Selection lock-in: unchosen cards stuck in hand (2026-12-27)
+- **Symptom (live playtest):** a player dragged two pool character cards (Thief + Trader)
+  into their hand; the selection timer ran out; the game "forced" one pick, but the other
+  card stayed in the player's hand and never reached the next chooser. It visibly
+  "tried to move out" and snapped back.
+- **Root cause 1 — lock-in refused, random fallback:** `selectionLockInEligibleCard` →
+  `confirmThroughReady` → `onBtnReady`, whose hand-count guard (`#charCardsInHand > 1`)
+  refused the pick *and* returned the card to the pool, so the timer fell through to
+  `botDoSelection`'s random pick. Whatever was picked, every other pool card the player
+  held was left in `G.activeCharGuids` **and** in their hand.
+- **Root cause 2 — hand-zone recapture:** everything that moves a selection card
+  (`advanceSelection` spread, mid-discard re-spread, `botDoSelection` seating) goes
+  through `liftThenPlace`, which only ever called `setPositionSmooth`. A smooth move
+  started on a card that is still inside a hand zone is overridden by the hand's own
+  per-frame layout, so the card never escapes — exactly the "tries to leave, snaps back"
+  the player saw.
+- **Fix:**
+  - `liftThenPlace` is hand-aware: `handZoneColorOf(o)` (`Player.getColors()` ×
+    `getHandObjects()`, GUID match) finds the owning hand; if any, the card is
+    **teleported** with `setPosition` to `handEjectPos(color)` = `(PLAYER_POS.x, LIFT_Y,
+    PLAYER_POS.z)` — above the owner's mat, ~13 units inside the table from `HAND_POS`,
+    clear of the hand volume — and the glide to `dest` is issued 0.3 s later so the hand
+    has registered the exit. Cards on the table keep the old lift → glide path.
+  - New `selectionReturnUnchosenCards(color, keepGuid)` (in the popup IIFE): after a pick
+    is registered it walks `G.activeCharGuids` only (so a locked-in 1st character on 2p/3p
+    second picks is never touched), and every other pool card in that player's hand or on
+    their area is sent face-down to the centre staging row (`charStagingPos(n, 1)`); cards
+    the player stacked into a hand deck are pulled out with `takeObject` at the eject spot.
+    Called from `onBtnReady` (after `removeValue`) and from `botDoSelection` (timer
+    auto-pick on a human seat).
+  - Popup **Yes** and the timer lock-in call `onBtnReady({color=c, lockIn=true})`: the card
+    is explicit, so extra pool cards in hand no longer block the pick — they are returned
+    instead (player is told). The side-panel button with no explicit card still refuses
+    ("return extras first"), since it cannot tell which card was meant.
+- **No new top-level locals:** `handZoneColorOf`, `handEjectPos`,
+  `selectionReturnUnchosenCards` are globals; `takeFromHandDeck` lives in the IIFE. Main
+  chunk stays at 197 locals (`luac5.2 -l`).
+- **Verification:** `luac5.2 -p` on both script copies (identical); mocked-TTS harness
+  (hand zones that recapture `setPositionSmooth`, release on `setPosition`; `Wait` queue)
+  covers: 4p timer expiry with two hand cards (one kept, other ejected → centre, step
+  advances); popup Yes on an area card with another pool card in hand; 2p step-3 and 3p
+  step-4 second picks (1st character never moved, mid-discard sub-step still reached);
+  side-button refusal unchanged; random auto-pick fallback leaves no pool card in hand;
+  `advanceSelection` spreading a card out of the previous chooser's hand. The same harness
+  against `main` reproduces the report (lock-in refused, card recaptured by the hand).
