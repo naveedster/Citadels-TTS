@@ -18,6 +18,10 @@
 --   * onSave/onLoad mid-game serialize deferred (see CHANGELOG_IMPROVEMENTS.md)
 --   * Selection confirm popup (pnlSelConfirm): dropping a pool character card into your hand / onto your
 --     area asks "Choose X?" right there; Yes = btnReady flow. Selection timer locks in a placed card first.
+--   * Selection lock-in returns unchosen pool cards: popup Yes / timer lock-in keep the named card and send any
+--     other pool card still in that hand / area back to the table (selectionReturnUnchosenCards). Cards inside a
+--     hand zone are teleported out over the owner's area before gliding — setPositionSmooth alone is recaptured
+--     by the hand (liftThenPlace is hand-aware via handZoneColorOf).
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -932,8 +936,44 @@ local function contains(t,val)
     return false
 end
 
+-- Seat color whose hand zone currently holds `o` (a loose card or a hand deck),
+-- or nil when it is on the table. Global (not local): the main chunk is at the
+-- 200-local limit. Checked per call because hand membership changes under us.
+function handZoneColorOf(o)
+    if not o then return nil end
+    local okg, guid = pcall(function() return o.getGUID() end)
+    if not okg or not guid then return nil end
+    local okc, colors = pcall(function() return Player.getColors() end)
+    if not okc or type(colors) ~= 'table' then colors = G.players or {} end
+    for _, color in ipairs(colors) do
+        local hit = false
+        pcall(function()
+            local p = Player[color]
+            if not p then return end
+            for _, h in ipairs(p.getHandObjects() or {}) do
+                if h.getGUID() == guid then hit = true; return end
+            end
+        end)
+        if hit then return color end
+    end
+    return nil
+end
+
+-- Spot a card is teleported to when it has to leave a hand zone: high above the
+-- owner's player area. PLAYER_POS sits ~13 units inside the table from HAND_POS,
+-- so this is clear of the hand zone volume on every seat.
+function handEjectPos(color)
+    local pp = (color and PLAYER_POS[color]) or STAGING_POS
+    return {x = pp.x, y = LIFT_Y, z = pp.z}
+end
+
 -- Moves an object in two steps: lift straight up to LIFT_Y, then glide to dest.
 -- This clears all hand zones which are flat volumes near table height.
+-- A card that is still INSIDE a hand zone cannot glide out of it: the hand
+-- re-lays its cards out every frame and pulls the card back before the smooth
+-- move escapes (seen live: the card "tries to leave" and snaps back). Such a
+-- card is teleported (setPosition) out over its owner's area first and glides
+-- from there once the hand has released it.
 -- delay = extra seconds before the lift (default 0)
 local function liftThenPlace(o, dest, delay)
     if not o then return end
@@ -941,16 +981,22 @@ local function liftThenPlace(o, dest, delay)
     local ok, src = pcall(function() return o.getPosition() end)
     if not ok or not src then return end
     delay = delay or 0
+    local function glide()
+        pcall(function() o.setPositionSmooth(dest, false, false) end)
+    end
     local function doMove()
+        local handColor = handZoneColorOf(o)
+        if handColor then
+            local ok1 = pcall(function() o.setPosition(handEjectPos(handColor)) end)
+            if not ok1 then return end
+            Wait.time(glide, 0.3)   -- let the hand zone register the exit first
+            return
+        end
         local ok2 = pcall(function()
             o.setPositionSmooth({x=src.x, y=LIFT_Y, z=src.z}, false, false)
         end)
         if not ok2 then return end
-        Wait.time(function()
-            pcall(function()
-                o.setPositionSmooth(dest, false, false)
-            end)
-        end, 0.6)
+        Wait.time(glide, 0.6)
     end
     if delay > 0 then Wait.time(doMove, delay) else doMove() end
 end
@@ -4060,8 +4106,13 @@ function onBtnReady(player)
                       or (G.playerCount==7 and G.selectionStep==7)
                       or (G.playerCount==8 and G.selectionStep==8)
     if #charCardsInHand > (isSecondPick and 2 or 1) then
-        logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
-        return
+        if not player.lockIn then
+            logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
+            return
+        end
+        -- Popup Yes / timer lock-in named an explicit card: keep it, and let
+        -- selectionReturnUnchosenCards below send the extras back to the table.
+        logTo(player.color, 'You had '..#charCardsInHand..' character cards in your hand — keeping '..(CHAR_NAME[G.pendingChoice] or 'your choice')..'; the other card(s) go back to the table.')
     end
 
     -- Make sure the pending choice is still in the pool (race condition safety)
@@ -4089,6 +4140,12 @@ function onBtnReady(player)
         G.chosenBy[player.color] = chosenGuid
     end
     removeValue(G.activeCharGuids, chosenGuid)
+
+    -- Any other pool card the player still holds (hand or area) goes back to the
+    -- table now; otherwise it stays in their hand and never reaches the next chooser.
+    if selectionReturnUnchosenCards then
+        pcall(selectionReturnUnchosenCards, player.color, chosenGuid)
+    end
 
     -- Move chosen card in front of the player, unless they already have it in hand
     local card = obj(chosenGuid)
@@ -4315,12 +4372,79 @@ function selectionFindEligibleCharCard(color)
     return nil
 end
 
+-- Pull `guid` out of a deck the player stacked in their hand, dropping it at the
+-- hand-eject spot. Returns true when a take was issued.
+local function takeFromHandDeck(color, guid)
+    local p = color and Player[color]
+    if not p then return false end
+    local ok, hobjs = pcall(function() return p.getHandObjects() end)
+    if not ok or not hobjs then return false end
+    for _, h in ipairs(hobjs) do
+        local taken = false
+        pcall(function()
+            if h.type ~= 'Deck' then return end
+            for _, e in ipairs(h.getObjects() or {}) do
+                if e and e.guid == guid then
+                    h.takeObject({guid = guid, position = handEjectPos(color),
+                                  rotation = {0, 0, 180}, smooth = false})
+                    taken = true
+                    return
+                end
+            end
+        end)
+        if taken then return true end
+    end
+    return false
+end
+
+-- After `color`'s pick is final, send every OTHER pool card still in their hand
+-- or on their area back to the centre staging row, face-down, so the next
+-- chooser gets it. Only G.activeCharGuids is scanned, so a 1st character that
+-- was already locked in (2p / 3p second picks) is never touched. Hand cards are
+-- teleported clear of the hand zone before gliding (see liftThenPlace).
+-- Returns the number of cards sent back.
+function selectionReturnUnchosenCards(color, keepGuid)
+    if not color or color == '' then return 0 end
+    local handSet = handGuidSet(color)
+    local n = 0
+    for _, guid in ipairs(G.activeCharGuids or {}) do
+        if guid ~= keepGuid then
+            local where = locateEligible(color, guid, handSet)
+            if where then
+                n = n + 1
+                local dest = charStagingPos(n, 1)
+                local card = obj(guid)
+                if card and card.type ~= 'Deck' then
+                    pcall(function() card.setRotation({0, 0, 180}) end)
+                    liftThenPlace(card, dest)          -- hand-aware: teleports out first
+                elseif where == 'hand' and takeFromHandDeck(color, guid) then
+                    local cg = guid
+                    Wait.time(function()
+                        local c = obj(cg)
+                        if c then pcall(function()
+                            c.setRotation({0, 0, 180})
+                            c.setPositionSmooth(dest, false, false)
+                        end) end
+                    end, 0.3)
+                end
+                debugLog(color..': returned unchosen '..(CHAR_NAME[guid] or '?')..' from '..where..' to the table.')
+            end
+        end
+    end
+    if n > 0 then
+        logTo(color, '↩ '..n..' other character card'..(n == 1 and '' or 's')..' you had taken '..(n == 1 and 'was' or 'were')..' returned to the table for the next player.')
+    end
+    return n
+end
+
 -- Confirm `guid` for `color` through the regular btnReady flow.
+-- force=true (popup Yes, timer lock-in): the card is explicit, so extra pool
+-- cards in the hand do not block the pick — onBtnReady returns them instead.
 -- Returns true when the selection was registered.
-local function confirmThroughReady(color, guid)
+local function confirmThroughReady(color, guid, force)
     selectionPopupHide()
     G.pendingChoice = guid
-    onBtnReady({color = color})
+    onBtnReady({color = color, lockIn = force and true or nil})
     if contains(G.activeCharGuids or {}, guid) then
         -- onBtnReady refused (e.g. extra character cards in hand) and already
         -- told the player why. Drop the pending choice so a later btnReady
@@ -4333,13 +4457,16 @@ end
 
 -- Timer fallback: lock in a card the player already placed in hand / on their
 -- area. Returns true when a card was locked in; false → caller auto-picks.
+-- Forced: with two pool cards in hand (the live "Thief + Trader" case) the first
+-- one found is kept and the other goes back to the table, instead of the hand
+-- check refusing and a random auto-pick leaving both cards stuck in the hand.
 function selectionLockInEligibleCard(color)
     if not isActiveHumanChooser(color) then return false end
     if G.selectionBusy or G.twoPlayerDiscardPending then return false end
     local guid, where = selectionFindEligibleCharCard(color)
     if not guid then return false end
     debugLog(color..' timer lock-in: '..(CHAR_NAME[guid] or '?')..' found in '..where)
-    return confirmThroughReady(color, guid)
+    return confirmThroughReady(color, guid, true)
 end
 
 function onSelConfirmYes(player)
@@ -4354,7 +4481,7 @@ function onSelConfirmYes(player)
         logTo(color, 'That character card is no longer available to choose.')
         return
     end
-    confirmThroughReady(color, guid)
+    confirmThroughReady(color, guid, true)
 end
 
 function onSelConfirmNo(player)
@@ -11025,6 +11152,12 @@ function botDoSelection(color)
         G.chosenBy[color] = pick
     end
     removeValue(G.activeCharGuids, pick)
+
+    -- Timer auto-pick on a human seat (or a seat that just turned bot): any pool
+    -- card that player had pulled into their hand / area must not stay there.
+    if selectionReturnUnchosenCards then
+        pcall(selectionReturnUnchosenCards, color, pick)
+    end
 
     -- Place card face-down near bot's area
     local card = obj(pick)
