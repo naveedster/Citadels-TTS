@@ -8,6 +8,8 @@
 --   * spectator→bot takeover: fixed players-table typo in onPlayerChangeColor
 --   * human sits on bot color: deactivate bot (reverse of spectator takeover)
 --   * Wizard: return borrowed cards on Done AND end-turn / advanceTurn (was sticky on table)
+--   * Wizard: may keep only ONE borrowed card — Done refuses while 2+ are in hand; end-turn /
+--     timer / advanceTurn safety nets return any extras to the target (was: kept every card in hand)
 --   * Reset Table: snapshot Workshop-load homes onLoad; stash unused cast (not destroy); restore to those homes (no Object.reset on decks)
 --     Reset steps run on a flat Wait schedule; each step takes ONE getAllObjects() snapshot before it spawns/merges anything
 --     (TTS throws an uncatchable .NET "Value cannot be null. Parameter name: key" if the registry is enumerated mid-spawn/merge)
@@ -6383,9 +6385,25 @@ local function returnSpyCards()
     G.spyRevealTarget  = nil
 end
 
+-- Wizard-borrowed district cards currently sitting in the Wizard's hand zone,
+-- in hand order (left to right). Used to enforce the "keep only 1" rule.
+function wizardBorrowedInHand(wizardColor)
+    local found = {}
+    if not G.wizardBorrowedGuids or not wizardColor or not Player[wizardColor] then return found end
+    pcall(function()
+        for _, h in ipairs(Player[wizardColor].getHandObjects() or {}) do
+            local g = h.getGUID()
+            if contains(G.wizardBorrowedGuids, g) then table.insert(found, g) end
+        end
+    end)
+    return found
+end
+
 -- Shared: return Wizard-borrowed district cards to the target's hand.
--- Keep any borrowed card already in the Wizard's hand (their chosen take).
--- Safe to call from Done, End Turn, bot end, or advanceTurn (idempotent).
+-- The Wizard may keep at most ONE borrowed card (the first one found in their
+-- hand); every other borrowed card — on the table, in any hand zone, or extra
+-- copies in the Wizard's own hand — goes back to the target.
+-- Safe to call from Done, End Turn, timer expiry, bot end, or advanceTurn (idempotent).
 function returnWizardCards(wizardColor)
     if not G.wizardBorrowedGuids or #G.wizardBorrowedGuids == 0 then
         G.wizardPeeking = false
@@ -6401,23 +6419,25 @@ function returnWizardCards(wizardColor)
     local theirHP = wTarget and HAND_POS[wTarget]
     local faceZ = (G.bots and wTarget and G.bots[wTarget]) and 0 or 180
 
-    local wHandGuids = {}
-    if wizardColor and Player[wizardColor] then
-        pcall(function()
-            for _, h in ipairs(Player[wizardColor].getHandObjects() or {}) do
-                wHandGuids[h.getGUID()] = true
-            end
-        end)
-    end
+    -- Only the first borrowed card in hand order is the Wizard's legal take.
+    local inHand = wizardBorrowedInHand(wizardColor)
+    local keepGuid = inHand[1]
+    local keptName, extraNames = nil, {}
 
     local returned, keptInHand = 0, 0
     for _, cardGuid in ipairs(borrowed) do
         local c = obj(cardGuid)
         if not c then
             -- Built / destroyed — already handled
-        elseif wHandGuids[cardGuid] then
+        elseif cardGuid == keepGuid then
             keptInHand = keptInHand + 1
+            pcall(function() keptName = c.getName() end)
         else
+            if contains(inHand, cardGuid) then
+                local nm = cardGuid
+                pcall(function() nm = c.getName() or cardGuid end)
+                table.insert(extraNames, nm)
+            end
             -- Eject from any hand zone first (Wizard peek uses removeHandObject,
             -- but players may also pick cards up).
             pcall(function()
@@ -6443,6 +6463,16 @@ function returnWizardCards(wizardColor)
         end
     end
 
+    if #extraNames > 0 then
+        local list = table.concat(extraNames, ', ')
+        if wizardColor then
+            logTo(wizardColor, 'WIZARD: You may keep only 1 card from '..tostring(wTarget).."'s hand — "
+                ..'returned the extra card(s) you had in hand: '..list..'.')
+        end
+        if wTarget then
+            logTo(wTarget, 'Wizard ('..tostring(wizardColor)..') had taken more than 1 of your cards; the extra card(s) were returned: '..list..'.')
+        end
+    end
     if returned > 0 and wTarget then
         if wizardColor then
             logTo(wizardColor, 'WIZARD: Returned '..returned..' card(s) to '..wTarget.."'s hand.")
@@ -6450,7 +6480,7 @@ function returnWizardCards(wizardColor)
         logTo(wTarget, 'Wizard returned '..returned..' card(s) to your hand.')
     end
     if keptInHand > 0 and wizardColor then
-        logTo(wizardColor, 'WIZARD: Kept '..keptInHand..' card(s) in your hand.')
+        logTo(wizardColor, 'WIZARD: Kept '..(keptName or '1 card')..' in your hand.')
     end
 
     G.wizardPeeking = false
@@ -7515,7 +7545,8 @@ function handleRankPick(player, rank)
         UI.setAttribute('btnAbility2','text','✅  Done — return rest to '..wTarget)
         btn('btnAbility2', true)
         logTo(player.color, 'WIZARD: '..n..' card(s) from '..wTarget..' placed face-down near the table center. '..
-            'Peek at them privately, drag your chosen card into your HAND, then press Done. '..
+            'Peek at them privately, drag ONE chosen card into your HAND, then press Done — you may keep only 1; '..
+            'any others are returned to '..wTarget..'. '..
             'After Done you may build the chosen card for free (does not count toward build limit).')
         logTo(wTarget, 'Wizard ('..player.color..') took your district cards to look at them. They will be returned shortly.')
 
@@ -9217,7 +9248,15 @@ function onBtnAbility2(player)
         logTo(player.color, 'MAGICIAN: Drag the cards you want to discard to the district deck. Type "!magicdraw [count]" and you will draw that many cards.')
 
     elseif guid == GUID.wizard then
-        -- Done: keep any borrowed card already in Wizard's hand; return the rest.
+        -- Done: keep the ONE borrowed card in the Wizard's hand; return the rest.
+        -- If they grabbed more than one, make them choose instead of picking for them.
+        local inHand = wizardBorrowedInHand(player.color)
+        if #inHand > 1 then
+            logTo(player.color, 'WIZARD: You have '..#inHand..' of '..tostring(G.wizardBorrowedFrom)
+                .."'s cards in your hand, but you may keep only 1. "
+                ..'Drag the extra card(s) back onto the table, then press Done again.')
+            return
+        end
         btn('btnAbility2', false)
         local borrowedCount = #(G.wizardBorrowedGuids or {})
         local returned = returnWizardCards(player.color)
