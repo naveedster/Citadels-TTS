@@ -159,3 +159,52 @@
   (`resetAllPhysicalObjects`, `extractKnownObjectsFromCarrier`) removed.
 - Still a soft reset: TTS Lua has no Save/Load API; Workshop reload remains the
   factory-fresh path.
+
+## Character selection confirm popup + timer lock-in (2026-12-27)
+- **Why:** `onObjectClick` in the script is not a TTS event, so the only way to confirm a
+  character was to drag it to hand and then walk over to the side panel for
+  `btnReady`. Players asked for the confirm to come to them.
+- **Trigger:** `onObjectDrop` → `selectionPopupOnDrop(player_color, obj)` runs first
+  (before the district/gold handlers; a pool character card is neither). It only acts
+  when `G.phase=='SELECTION'`, the dropped GUID is in `G.activeCharGuids`, the dropper
+  is the human at `G.selectionOrder[G.selectionStep]`, and neither `selectionBusy` nor
+  `twoPlayerDiscardPending` is set. Hand-zone membership lags the drop by a tick, so
+  the location check runs 0.3 s later: **in hand** = `Player[c].getHandObjects()`
+  (loose card or inside a hand deck); **on area** = within 10 units of `PLAYER_POS[c]`
+  (the spread lands ≥ ~14 units out, built districts at seat ± 6, so the mat is the
+  only thing inside the radius). Script moves (`player_color == ''`) and bots never
+  trigger; a non-active human gets a one-line "it is X's turn" note instead.
+- **UI:** top-level `pnlSelConfirm` panel (centre screen, above the table centre),
+  `active="false"` in XML; `visibility` is set to the chooser's colour right before it is
+  activated so only they see it. Text and the two `<Button>`s sit in a
+  `VerticalLayout`/`HorizontalLayout` — no overlapping `Text` over buttons (TTS 2.0 click
+  blocking). Prompt: `"Assassin (#1) is in your hand. Choose Assassin (#1)?"` (adds
+  "as your 2nd character" on 2p/3p second picks).
+- **Yes** (`onSelConfirmYes`): re-validates (same player, same step, card still in
+  pool, not busy / not discard step), then sets `G.pendingChoice` and calls
+  `onBtnReady({color=c})` — so the hand-count guard, `chosenBy` vs `chosenBy2`, card
+  seating, and the 2p/3p mid-round discard hand-off are the existing code paths. If
+  `onBtnReady` refuses (e.g. two pool cards in hand) the refusal message is shown and
+  `pendingChoice` is cleared so a later `btnReady` press re-scans the hand.
+- **No** (`onSelConfirmNo`): hides the popup only; nothing advances. It does not
+  re-appear on its own — only a new player drop (same or another pool card) re-asks.
+  Moving the offered card back out of hand/area also closes it.
+- **Auto-hide:** `advanceSelection` (every step change, incl. the step → Theater/TURN
+  hand-off and host `!skip`), `beginSelectionPhase`, `onBtnReady`, `botDoSelection`
+  (seat became a bot), timer expiry, and `resetGameToSetupState` (which now also clears
+  `pendingChoice` / `twoPlayerDiscardPending`).
+- **Timer:** `onTurnTimerExpired` (SELECTION) now calls `selectionLockInEligibleCard(c)`
+  first: `selectionFindEligibleCharCard` returns the first pool card in the player's
+  hand, else the first on their area, and confirms it through the same `onBtnReady`
+  path. Only when nothing eligible is found (or the 2p/3p discard step is pending) does
+  it fall back to `botDoSelection`'s random pick. Chat says "locked in the character
+  card they had already placed" vs "auto-picking a character".
+- **200-local limit:** all state (`popup`, `AREA_RADIUS`) and helpers live in an IIFE;
+  the globals exposed are `selectionPopupHide`, `selectionPopupOnDrop`,
+  `selectionFindEligibleCharCard`, `selectionLockInEligibleCard`, `onSelConfirmYes`,
+  `onSelConfirmNo`. Main chunk stays at 197 locals (`luac5.4 -l -l`).
+- **Verification:** `luac5.3 -p` / `luac5.4 -p` exit 0; generated XML parses; a
+  mocked-TTS harness (UI / Wait / Player / objects) covers hand + area triggers, Yes /
+  No, dedupe, non-active / bot / district / gold / off-pool drops, 2p discard step and
+  second pick, `btnReady` fallback, phase-change / reset / bot-takeover auto-hide, and
+  timer expiry locking in hand or area cards (hand preferred) vs. random fallback.

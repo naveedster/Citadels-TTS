@@ -8,6 +8,8 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 
 - **Reset Table no longer crashes** with `Value cannot be null. Parameter name: key` right after `Game reset by host.`, and can no longer get stuck on "Resetting...". Root cause: the reset re-scanned the table (`getAllObjects()`) in the same frame as its own `takeObject`/deck-merge calls; TTS raises a .NET exception for that which Lua `pcall` cannot catch. Each step now takes one snapshot before mutating, cards go into home decks via `putObject`, and the steps run on a flat, token-guarded schedule with an always-run finalizer.
 - Re-clicking Reset after ~12s recovers if a previous pass died mid-way; failed steps are reported in chat.
+- **Character selection confirm popup** — when it is your turn to pick and you drop a character card from the pool into your hand **or onto your player area**, a popup only you can see asks "Choose Assassin (#1)?" with **Yes / No**. Yes locks the card in exactly like the side-panel "I've Chosen My Character" button (which still works); No just closes it. Never shown to bots, other players, or during the 2p/3p face-down discard step; it closes itself when selection moves on, the timer fires, you press the side button, or Reset Table runs.
+- **Selection timer** — when the countdown runs out, a character card you already placed in your hand or on your area is locked in instead of a random pick; the random auto-pick only happens if no such card is found.
 
 ## 2026-09-14 — True soft Reset Table
 - Start Game packs unused cast assets into the stash bag instead of leaving/losing them.
