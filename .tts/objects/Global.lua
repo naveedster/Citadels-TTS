@@ -16,6 +16,8 @@
 --   * Main-chunk locals: late bot-AI helpers wrapped in IIFE (luac 200-local limit)
 --   * Artist beautify picker: pagination for cities with >8 districts
 --   * onSave/onLoad mid-game serialize deferred (see CHANGELOG_IMPROVEMENTS.md)
+--   * Selection confirm popup (pnlSelConfirm): dropping a pool character card into your hand / onto your
+--     area asks "Choose X?" right there; Yes = btnReady flow. Selection timer locks in a placed card first.
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -1834,6 +1836,34 @@ function buildUI()
   </VerticalLayout>
 </Panel>
 
+<!-- SELECTION CONFIRM POPUP
+     Shown to ONE player (visibility set at runtime) when they drop a pool
+     character card into their hand or onto their player area. Buttons carry
+     their own text; no Text element overlaps them. -->
+<Panel id="pnlSelConfirm"
+       width="420" height="150"
+       anchorMin="0.5 0.5" anchorMax="0.5 0.5"
+       pivot="0.5 0.5"
+       offsetMin="-210 40" offsetMax="210 190"
+       color="#0a0a1aF0" active="false">
+  <VerticalLayout spacing="8" padding="14 14 12 12" childAlignment="UpperCenter">
+    <Text fontSize="15" fontStyle="Bold" color="#FFD700"
+          alignment="MiddleCenter" preferredHeight="24">Choose this character?</Text>
+    <Text id="txtSelConfirm" fontSize="12" color="#DDDDDD"
+          alignment="MiddleCenter" horizontalOverflow="Wrap" preferredHeight="40">—</Text>
+    <HorizontalLayout spacing="10" preferredHeight="40">
+      <Button id="btnSelConfirmYes" fontSize="13" color="white"
+              colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
+              preferredHeight="40" onClick="onSelConfirmYes"
+              tooltip="Lock in this character card as your choice (same as the side-panel confirm button).">✔  Yes, choose it</Button>
+      <Button id="btnSelConfirmNo" fontSize="13" color="white"
+              colors="#922B21|#E74C3C|#641E16|#922B21"
+              preferredHeight="40" onClick="onSelConfirmNo"
+              tooltip="Keep deciding. Drop another character card into your hand or area, or use the side-panel button later.">✖  No, not yet</Button>
+    </HorizontalLayout>
+  </VerticalLayout>
+</Panel>
+
 <!-- MAIN GAME PANEL -->
 <Panel id="mainPanel"
        width="260" height="600"
@@ -2634,6 +2664,8 @@ local function resetGameToSetupState()
     G.currentColor=nil; G.currentChar=nil; G.crownIndex=1
     G.selectionOrder={}; G.turnOrder={}; G.activeCharGuids={}
     G.targeting=false; G.targetMode=nil
+    G.pendingChoice=nil; G.twoPlayerDiscardPending=false
+    if selectionPopupHide then pcall(selectionPopupHide) end
     pcall(function()
         UI.setAttribute('pnlTarget', 'active', 'false')
         UI.setAttribute('pnlTargetPlayer', 'active', 'false')
@@ -3205,6 +3237,7 @@ function beginSelectionPhase()
 
     G.roundNumber=G.roundNumber+1; G.phase='SELECTION'; G.chosenBy={}; G.chosenBy2={}; G.selectionStep=0; G.selectionBusy=false
     clearTurnTimer()
+    if selectionPopupHide then selectionPopupHide() end
     G.turnAdvancePending = false; G.roundEnding = false
     setPhaseUI('SELECTION'); setRoundUI(); setCrownUI()
     setStatus('Selection Phase — Round '..G.roundNumber)
@@ -3554,6 +3587,7 @@ end
 
 function advanceSelection()
     if G.resetting then return end
+    if selectionPopupHide then selectionPopupHide() end   -- never carry a popup across steps / into TURN
     G.selectionStep=G.selectionStep+1
 
     -- 7-player rule (step 7) and 8-player rule (step 8):
@@ -3781,7 +3815,7 @@ function advanceSelection()
         pickNum = (G.selectionStep<=3) and ' (1st character)' or ' (2nd character)'
     end
     if not isBot(color) then
-        logTo(color, '🃏 SELECTION: Drag your chosen character card INTO YOUR HAND (bottom of screen), then click "I\'ve Chosen My Character". Any cards you are not keeping should be dragged face-down to the CENTER OF THE TABLE.'..pickNum)
+        logTo(color, '🃏 SELECTION: Drag your chosen character card INTO YOUR HAND (bottom of screen) or onto your player area — a popup will ask you to confirm it. You can also click "I\'ve Chosen My Character" instead. Any cards you are not keeping should be dragged face-down to the CENTER OF THE TABLE.'..pickNum)
     end
     setStatus(color..' is choosing'..pickNum..'...')
     setTurnUI('Selecting:\n'..color, color)
@@ -3848,6 +3882,7 @@ end
 
 function onBtnReady(player)
     if G.phase ~= 'SELECTION' then return end
+    if selectionPopupHide then selectionPopupHide() end   -- side-panel button supersedes the popup
     if G.selectionBusy then logTo(player.color, 'Please wait...'); return end
 
     -- 2-player discard sub-step: player must discard one card face-down
@@ -4144,6 +4179,194 @@ function onBtnReady(player)
         advanceSelection()
     end, 0.5)
 end
+
+-- ============================================================
+--  SELECTION CONFIRM POPUP
+--  When the active human chooser drops a pool character card into their hand
+--  or onto their player area, a per-player XML popup (pnlSelConfirm) asks them
+--  to confirm the pick right there instead of walking to the side panel.
+--  "Yes" routes through onBtnReady, so every existing rule (hand-count check,
+--  2p/3p second picks, mid-round discards) still applies; "No" just dismisses.
+--  The same "eligible card" scan backs the selection timer: on expiry a card
+--  the player already placed is locked in before falling back to a random pick.
+--  Lives in an IIFE because the main chunk sits at the 200-local limit.
+-- ============================================================
+;(function()
+local POPUP_ID    = 'pnlSelConfirm'
+-- Player-area radius around PLAYER_POS. The selection spread lands ~14+ units
+-- from the seat and built districts sit at seat ± 6, so 10 only catches cards
+-- deliberately put on the player's own mat.
+local AREA_RADIUS = 10
+local popup = { guid = nil, color = nil, step = nil }
+
+-- Set of card GUIDs in this player's hand (loose cards or inside a hand deck).
+local function handGuidSet(color)
+    local found = {}
+    local p = color and Player[color]
+    if not p then return found end
+    local ok, hobjs = pcall(function() return p.getHandObjects() end)
+    if not ok or not hobjs then return found end
+    for _, h in ipairs(hobjs) do
+        pcall(function()
+            if h.type == 'Deck' then
+                local ok2, contents = pcall(function() return h.getObjects() end)
+                if ok2 and contents then
+                    for _, e in ipairs(contents) do
+                        if e and e.guid then found[e.guid] = true end
+                    end
+                end
+            else
+                found[h.getGUID()] = true
+            end
+        end)
+    end
+    return found
+end
+
+local function cardInPlayerArea(color, guid)
+    local pp = PLAYER_POS[color]
+    local c  = obj(guid)
+    if not pp or not c or c.type == 'Deck' then return false end
+    local ok, p = pcall(function() return c.getPosition() end)
+    if not ok or not p then return false end
+    return math.sqrt((p.x-pp.x)^2 + (p.z-pp.z)^2) <= AREA_RADIUS
+end
+
+-- 'hand' | 'area' | nil for one pool card relative to `color`.
+local function locateEligible(color, guid, handSet)
+    handSet = handSet or handGuidSet(color)
+    if handSet[guid] then return 'hand' end
+    if cardInPlayerArea(color, guid) then return 'area' end
+    return nil
+end
+
+local function isActiveHumanChooser(color)
+    if G.phase ~= 'SELECTION' or G.resetting then return false end
+    if not color or color == '' or isBot(color) then return false end
+    return (G.selectionOrder and G.selectionOrder[G.selectionStep]) == color
+end
+
+function selectionPopupHide()
+    popup.guid, popup.color, popup.step = nil, nil, nil
+    pcall(function() UI.setAttribute(POPUP_ID, 'active', 'false') end)
+end
+
+local function showPopup(color, guid, where)
+    if popup.guid == guid and popup.color == color and popup.step == G.selectionStep then return end
+    local name  = CHAR_NAME[guid] or '?'
+    local rank  = CHAR_RANK[guid]
+    local label = rank and (name..' (#'..rank..')') or name
+    local pickNum = ''
+    if (G.playerCount == 2 and G.selectionStep > 2) or (G.playerCount == 3 and G.selectionStep > 3) then
+        pickNum = ' as your 2nd character'
+    end
+    local whereTxt = (where == 'hand') and 'in your hand' or 'on your player area'
+    popup.guid, popup.color, popup.step = guid, color, G.selectionStep
+    pcall(function()
+        UI.setValue('txtSelConfirm', label..' is '..whereTxt..'. Choose '..label..pickNum..'?')
+        UI.setAttribute('btnSelConfirmYes', 'text', '✔  Yes, choose '..name)
+        UI.setAttribute(POPUP_ID, 'visibility', color)
+        UI.setAttribute(POPUP_ID, 'active', 'true')
+    end)
+end
+
+-- Called first thing from onObjectDrop. Returns true when the dropped object is
+-- a pool character card (so the district / gold handlers skip it), whether or
+-- not a popup was shown.
+function selectionPopupOnDrop(player_color, dropped_object)
+    if G.phase ~= 'SELECTION' or not dropped_object then return false end
+    local ok, guid = pcall(function() return dropped_object.getGUID() end)
+    if not ok or not guid or not contains(G.activeCharGuids or {}, guid) then return false end
+    if not player_color or player_color == '' then return true end   -- script-driven move
+    if isBot(player_color) then return true end
+    local expected = G.selectionOrder and G.selectionOrder[G.selectionStep]
+    if expected ~= player_color then
+        if expected then logTo(player_color, 'It is '..expected.."'s turn to choose a character, not yours.") end
+        return true
+    end
+    if G.selectionBusy or G.twoPlayerDiscardPending then return true end
+    local step = G.selectionStep
+    -- Hand-zone membership lags the drop by a tick; re-check once the card settles.
+    Wait.time(function()
+        if not isActiveHumanChooser(player_color) or G.selectionStep ~= step then return end
+        if G.selectionBusy or G.twoPlayerDiscardPending then return end
+        if not contains(G.activeCharGuids or {}, guid) then return end
+        local where = locateEligible(player_color, guid)
+        if where then
+            showPopup(player_color, guid, where)
+        elseif popup.guid == guid then
+            selectionPopupHide()   -- the offered card was moved back out of hand / area
+        end
+    end, 0.3)
+    return true
+end
+
+-- First pool character card this player has in hand, else on their area.
+-- Returns guid, 'hand'|'area' — or nil.
+function selectionFindEligibleCharCard(color)
+    if not color or color == '' then return nil end
+    local handSet = handGuidSet(color)
+    for _, guid in ipairs(G.activeCharGuids or {}) do
+        if handSet[guid] then return guid, 'hand' end
+    end
+    for _, guid in ipairs(G.activeCharGuids or {}) do
+        if cardInPlayerArea(color, guid) then return guid, 'area' end
+    end
+    return nil
+end
+
+-- Confirm `guid` for `color` through the regular btnReady flow.
+-- Returns true when the selection was registered.
+local function confirmThroughReady(color, guid)
+    selectionPopupHide()
+    G.pendingChoice = guid
+    onBtnReady({color = color})
+    if contains(G.activeCharGuids or {}, guid) then
+        -- onBtnReady refused (e.g. extra character cards in hand) and already
+        -- told the player why. Drop the pending choice so a later btnReady
+        -- press re-scans the hand instead of reusing this card.
+        if G.pendingChoice == guid then G.pendingChoice = nil end
+        return false
+    end
+    return true
+end
+
+-- Timer fallback: lock in a card the player already placed in hand / on their
+-- area. Returns true when a card was locked in; false → caller auto-picks.
+function selectionLockInEligibleCard(color)
+    if not isActiveHumanChooser(color) then return false end
+    if G.selectionBusy or G.twoPlayerDiscardPending then return false end
+    local guid, where = selectionFindEligibleCharCard(color)
+    if not guid then return false end
+    debugLog(color..' timer lock-in: '..(CHAR_NAME[guid] or '?')..' found in '..where)
+    return confirmThroughReady(color, guid)
+end
+
+function onSelConfirmYes(player)
+    local color = player and player.color
+    local guid  = popup.guid
+    if not guid then selectionPopupHide(); return end
+    if color ~= popup.color then return end   -- only the player it was shown to may answer
+    if not isActiveHumanChooser(color) or G.selectionStep ~= popup.step
+       or G.selectionBusy or G.twoPlayerDiscardPending
+       or not contains(G.activeCharGuids or {}, guid) then
+        selectionPopupHide()
+        logTo(color, 'That character card is no longer available to choose.')
+        return
+    end
+    confirmThroughReady(color, guid)
+end
+
+function onSelConfirmNo(player)
+    local color = player and player.color
+    if popup.color and color ~= popup.color then return end
+    local name = popup.guid and CHAR_NAME[popup.guid]
+    selectionPopupHide()
+    if color and name then
+        logTo(color, 'Not choosing '..name..' yet. Drop another character card into your hand or onto your area to be asked again, or use the side-panel button when ready.')
+    end
+end
+end)() -- selection confirm popup scope (locals limit)
 
 -- ============================================================
 --  HELPERS: character name lookup by rank in current cast
@@ -9996,6 +10219,10 @@ end
 -- ============================================================
 function onObjectDrop(player_color, dropped_object)
     if G.resetting then return end
+    -- Pool character card during selection: offer the confirm popup. Character
+    -- cards are never districts or gold, so nothing below applies to them.
+    if G.phase == 'SELECTION' and selectionPopupOnDrop
+       and selectionPopupOnDrop(player_color, dropped_object) then return end
     -- Beautify markers are not spendable gold. If one gets bumped, snap it back.
     if dropped_object.getName() == 'Beautify Gold' then
         local guid = dropped_object.getGUID()
@@ -10533,9 +10760,16 @@ local function onTurnTimerExpired(token, context, color)
     if context == 'SELECTION' and G.phase == 'SELECTION' then
         local expected = G.selectionOrder and G.selectionOrder[G.selectionStep]
         if expected ~= color then return end
+        if selectionPopupHide then selectionPopupHide() end
+        G.selectionBusy = false
+        -- A card the player already put in hand / on their area beats a random pick.
+        if selectionLockInEligibleCard and selectionLockInEligibleCard(color) then
+            printToAll('⏱  Time up for '..color..' (selection) — locked in the character card they had already placed.', {1.0, 0.75, 0.35})
+            logTo(color, '⏱ Time is up — the character card you had placed was locked in as your choice.')
+            return
+        end
         printToAll('⏱  Time up for '..color..' (selection) — auto-picking a character.', {1.0, 0.75, 0.35})
         logTo(color, '⏱ Time is up — a character was chosen automatically.')
-        G.selectionBusy = false
         if botDoSelection then
             botDoSelection(color)
         elseif onChat then
@@ -10761,6 +10995,7 @@ end
 -- Picks a random card from G.activeCharGuids, simulates the confirm flow.
 function botDoSelection(color)
     if G.resetting then return end
+    if selectionPopupHide then selectionPopupHide() end   -- seat may have just become a bot
     if #G.activeCharGuids == 0 then return end
 
     -- Remember the public cards this bot actually saw before making its pick.
