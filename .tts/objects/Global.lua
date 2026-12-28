@@ -1917,23 +1917,30 @@ function buildUI()
      Layout rules, in 1080p reference units (TTS scales screen-space XML by
      screenHeight/1080, so these hold at 1440p too). The native TTS 2.0 HUD
      reserves two bands on the right edge:
-       * top    y = 0..~430  : player nameplate list (8 connected players)
+       * top    y = 0..~55 per connected player (8 players reach y ~430)
        * bottom y = ~774..1080 : object hover controls (Flip / Rotate /
                                Context Menu / Inspect) + corner notes icon
-     Default placement is therefore the free band y = 435..760 (325 px).
+     Default placement starts at y = 130 (below the host nameplate and one
+     more player row); a full turn view ends around y ~750, above the hover
+     box. With more players connected, drag it by the title bar.
 
-     Structure:
-       mainPanel   transparent, draggable container (never setAttribute its
-                   size/position from Lua: that would snap a dragged panel back)
-         mainHeader  30 px title bar = drag handle + per-player toggles
-         mainScroll  VerticalScrollView body (explicit 270x295: an unsized
-                     scroll view blows out to ~1000 px wide in TTS); mainBody's
-                     height = scroll extent, kept in sync by hudRefreshBodyHeight()
+     Structure (no scrolling: every active control is always visible):
+       mainPanel   270x30 transparent, draggable container. Its rect is only
+                   the title bar, so restrictDraggingToParentBounds keeps the
+                   bar on screen while the body may hang anywhere below it.
+                   Never setAttribute its size/position from Lua: that snaps
+                   a dragged panel back to the default spot.
+         mainHeader   30 px title bar = drag handle + per-player toggles
+         mainBodyHost transparent, non-raycast sizing shim (fixed 1000 px)
+           mainBody   coloured VerticalLayout. As a *nested* layout it is
+                      sized by Unity from its active children, so the dark
+                      background always ends at the last visible row, for
+                      each player separately, with no Lua measuring.
      Per-player collapse / compact state lives in HUD (Lua) and is applied with
      the `visibility` attribute, so one player's choice never affects another. -->
 <Panel id="mainPanel"
-       width="270" height="325"
-       rectAlignment="UpperRight" offsetXY="-10 -435"
+       width="270" height="30"
+       rectAlignment="UpperRight" offsetXY="-10 -130"
        color="#00000000" raycastTarget="false"
        allowDragging="true" restrictDraggingToParentBounds="true"
        returnToOriginalPositionWhenReleased="false">
@@ -1969,25 +1976,18 @@ function buildUI()
     </HorizontalLayout>
   </Panel>
 
-  <!-- Scrollable body -->
-  <VerticalScrollView id="mainScroll" rectAlignment="LowerCenter" width="270" height="295"
-         color="#111122EE" raycastTarget="true"
-         scrollSensitivity="25" verticalScrollbarVisibility="AutoHide"
-         scrollbarBackgroundColor="#1C1C30"
-         scrollbarColors="#77778A|#9999AA|#BBBBCC|rgba(0.4,0.4,0.45,0.5)"
-         verticalScrollbarWidth="8">
-    <!-- `height` is the scroll extent. TTS does not size scroll content
-         automatically, so hudRefreshBodyHeight() (Lua) recomputes it from the
-         rows that are currently active; HUD_BODY_ROWS must mirror the
-         preferredHeights below. -->
-    <VerticalLayout id="mainBody" height="464"
-                    childForceExpandHeight="false"
-                    spacing="5" padding="10 16 8 10" childAlignment="UpperCenter">
+  <!-- Body: sizing shim + self-sizing content column (see comment above) -->
+  <VerticalLayout id="mainBodyHost" rectAlignment="UpperCenter" offsetXY="0 -30"
+                  width="270" height="1000" color="#00000000" raycastTarget="false"
+                  childForceExpandHeight="false" childAlignment="UpperCenter">
+  <VerticalLayout id="mainBody" color="#111122EE"
+                  childForceExpandHeight="false"
+                  spacing="4" padding="10 16 8 10" childAlignment="UpperCenter">
 
     <Text id="txtPhase" fontSize="12" color="#AADDFF"
-          alignment="MiddleCenter" preferredHeight="20">Phase: SETUP</Text>
+          alignment="MiddleCenter" preferredHeight="18">Phase: SETUP</Text>
 
-    <HorizontalLayout id="hudRowRoundCrown" spacing="4" preferredHeight="18">
+    <HorizontalLayout id="hudRowRoundCrown" spacing="4" preferredHeight="16">
       <Text id="txtRound" fontSize="11" color="#AAAAAA"
             alignment="MiddleCenter">Round: —</Text>
       <Text id="txtCrown" fontSize="11" color="#FFD88A"
@@ -1995,22 +1995,22 @@ function buildUI()
     </HorizontalLayout>
 
     <Text id="txtMode" fontSize="10" color="#88CCFF"
-          alignment="MiddleCenter" preferredHeight="18">Mode: —</Text>
+          alignment="MiddleCenter" preferredHeight="16">Mode: —</Text>
 
     <Text id="txtTurn" fontSize="12" color="#88FF88"
-          alignment="MiddleCenter" preferredHeight="36">—</Text>
+          alignment="MiddleCenter" preferredHeight="34">—</Text>
 
     <Button id="btnStart" fontSize="13" color="white"
             colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
-            preferredHeight="40" onClick="onBtnStart"
+            preferredHeight="36" onClick="onBtnStart"
                 tooltip="Begin the game with the current setup options.">
       ▶  Start Game
     </Button>
 
     <!-- Secondary chrome #1 (hidden in compact view): debug + feedback -->
-    <VerticalLayout id="hudSec1" spacing="4" childForceExpandHeight="false">
+    <VerticalLayout id="hudSec1" spacing="3" childForceExpandHeight="false">
       <!-- Debug mode toggle — console is visible to all players, use only for testing! -->
-      <HorizontalLayout spacing="6" preferredHeight="20">
+      <HorizontalLayout spacing="6" preferredHeight="18">
         <Toggle id="togDebug" fontSize="9" color="#FF8888"
                 onValueChanged="onDebugToggle"
                 tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices."
@@ -2038,44 +2038,44 @@ function buildUI()
 
     <Button id="btnReady" fontSize="13" color="white"
             colors="#1A5276|#2E86C1|#154360|#1A5276"
-            preferredHeight="40" onClick="onBtnReady" active="false"
+            preferredHeight="36" onClick="onBtnReady" active="false"
             text="✔  I've Chosen My Character"
                 tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm.">
     </Button>
 
     <Button id="btnGold" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="38" onClick="onBtnGold" active="false"
+            preferredHeight="32" onClick="onBtnGold" active="false"
                 tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">
       💰  Take 2 Gold
     </Button>
 
     <Button id="btnDraw" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="38" onClick="onBtnDraw" active="false"
+            preferredHeight="32" onClick="onBtnDraw" active="false"
                 tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">
       🃏  Draw 2 Cards
     </Button>
 
     <Button id="btnEnd" fontSize="13" color="white"
             colors="#922B21|#E74C3C|#641E16|#922B21"
-            preferredHeight="38" onClick="onBtnEnd" active="false"
+            preferredHeight="32" onClick="onBtnEnd" active="false"
                 tooltip="End your turn. You must gather resources first. Return extra cards to deck if required.">
       ⏭  End Turn
     </Button>
 
     <Text id="txtTurnTimer" fontSize="12" color="#FFCC66"
-          alignment="MiddleCenter" preferredHeight="22" active="false">⏱ —</Text>
+          alignment="MiddleCenter" preferredHeight="20" active="false">⏱ —</Text>
 
     <!-- Secondary chrome #2 (hidden in compact view): auto-end + timer settings -->
-    <VerticalLayout id="hudSec2" spacing="4" childForceExpandHeight="false">
-      <HorizontalLayout spacing="6" preferredHeight="20">
+    <VerticalLayout id="hudSec2" spacing="3" childForceExpandHeight="false">
+      <HorizontalLayout spacing="6" preferredHeight="18">
         <Toggle id="togAutoEnd" fontSize="10" color="#A8FFB0"
                 onValueChanged="onAutoEndToggle"
                 tooltip="Automatically end the current human player's turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">✅ Auto End When Done</Toggle>
       </HorizontalLayout>
 
-      <HorizontalLayout spacing="6" preferredHeight="20">
+      <HorizontalLayout spacing="6" preferredHeight="18">
         <Toggle id="togTurnTimer" fontSize="10" color="#FFCC88"
                 onValueChanged="onTurnTimerToggle"
                 tooltip="When enabled, humans get a countdown on character selection and on their turn. If time runs out the script auto-picks / auto-ends for them.">⏱ Turn Timer</Toggle>
@@ -2096,39 +2096,41 @@ function buildUI()
       </HorizontalLayout>
     </VerticalLayout>
 
+    <!-- Score table: one line per seated player; updateGoldUI() sets the
+         preferredHeight to match the line count. -->
     <Text id="txtGold" fontSize="10" color="#FFD700"
-          alignment="MiddleCenter" preferredHeight="108">Gold: —</Text>
+          alignment="MiddleCenter" preferredHeight="20">Gold: —</Text>
 
     <Button id="btnAbility" text="✨  Use Ability" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="38" onClick="onBtnAbility" active="false"
+            preferredHeight="32" onClick="onBtnAbility" active="false"
                 tooltip="Use your character's special ability. Each ability can only be used once per turn." />
 
     <Button id="btnAbility2" text="✨  Ability 2" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="38" onClick="onBtnAbility2" active="false"
+            preferredHeight="32" onClick="onBtnAbility2" active="false"
                 tooltip="Use your character's second ability option." />
 
     <Button id="btnUniqueAbility" text="🔨  Smithy: Pay 2g → Draw 3" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="34" onClick="onBtnUniqueAbility" active="false"
+            preferredHeight="30" onClick="onBtnUniqueAbility" active="false"
                 tooltip="Pay 2 gold to draw 3 district cards." />
     <Button id="btnDistrictLab" text="🧪  Lab: Discard card → +2g" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="34" onClick="onBtnDistrictLab" active="false"
+            preferredHeight="30" onClick="onBtnDistrictLab" active="false"
                 tooltip="Once per turn: drag a district card face-down onto the deck, then click to confirm and gain 2 gold." />
     <Button id="btnDistrictMuseum" text="🏛  Museum: Tuck card (+1pt)" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="34" onClick="onBtnDistrictMuseum" active="false"
+            preferredHeight="30" onClick="onBtnDistrictMuseum" active="false"
                 tooltip="Once per turn: tuck a card from your hand under the Museum for +1 point at game end." />
     <Button id="btnDistrictArmory" text="💥  Armory: Sacrifice → Destroy" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="34" onClick="onBtnDistrictArmory" active="false"
+            preferredHeight="30" onClick="onBtnDistrictArmory" active="false"
                 tooltip="Sacrifice the Armory to destroy any district in any opponent's city." />
 
     <!-- Rank Targeting Panel (shown during ability targeting) -->
     <Panel id="pnlTarget" color="#00000055" active="false"
-           preferredHeight="160">
+           preferredHeight="176">
       <VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter">
         <Text id="txtTargetPrompt" fontSize="11" color="#FFDD88"
               alignment="MiddleCenter" preferredHeight="32">Choose a rank:</Text>
@@ -2194,7 +2196,7 @@ function buildUI()
     </Panel>
 
     <Text id="txtStatus" fontSize="11" color="#CCCCCC"
-          alignment="MiddleCenter" preferredHeight="44">
+          alignment="MiddleCenter" preferredHeight="40">
       Configure cast on the left, then press Start Game.
     </Text>
 
@@ -2202,7 +2204,7 @@ function buildUI()
     <VerticalLayout id="hudSec3" spacing="4" childForceExpandHeight="false">
       <Button id="btnBotsToggle" fontSize="11" color="white"
               colors="#1A3A4A|#2E6680|#0F2233|#1A3A4A"
-              preferredHeight="28" onClick="onBtnBotsToggle" active="false"
+              preferredHeight="26" onClick="onBtnBotsToggle" active="false"
               tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>
 
       <Panel id="pnlBotsGame" color="#0d1a2aCC" active="false" preferredHeight="90">
@@ -2224,8 +2226,8 @@ function buildUI()
       </Panel>
     </VerticalLayout>
 
-    </VerticalLayout>
-  </VerticalScrollView>
+  </VerticalLayout>
+  </VerticalLayout>
 </Panel>
 ]], rankRows))
 
@@ -2233,7 +2235,6 @@ function buildUI()
     refreshScenarioDisplay()
     refreshManualButtons()
     refreshManualValidation()
-    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
 end
 
 -- ============================================================
@@ -2256,10 +2257,7 @@ local function setTurnUI(t, color)
     if hudRefreshHeader then hudRefreshHeader() end
 end
 local function setStatus(t)  UI.setValue('txtStatus',t) end
-local function btn(id,on)
-    UI.setAttribute(id,'active',on and 'true' or 'false')
-    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
-end
+local function btn(id,on)    UI.setAttribute(id,'active',on and 'true' or 'false') end
 local function btnColor(id,active)
     local on  = '#1B6B3A|#27AE60|#145A32|#1B6B3A'
     local off = '#333355|#5555AA|#222244|#333355'
@@ -2287,6 +2285,10 @@ function updateGoldUI()
         end
     end
     UI.setValue('txtGold',table.concat(lines,'\n'))
+    -- ~13 px per 10 pt line; keeps the score block exactly as tall as needed
+    pcall(function()
+        UI.setAttribute('txtGold', 'preferredHeight', tostring(math.max(1, #lines) * 13 + 6))
+    end)
 end
 
 -- Announce a score change to all players in chat and refresh the UI.
@@ -11144,7 +11146,7 @@ end
 
 function hudApply()
     local mini, cmp = HUD.minimized, HUD.compact
-    hudApplyVisibility({ 'mainScroll', 'btnHudMin' }, function(c) return not mini[c] end)
+    hudApplyVisibility({ 'mainBody', 'btnHudMin' },   function(c) return not mini[c] end)
     hudApplyVisibility({ 'btnHudRestore' },           function(c) return mini[c] end)
     hudApplyVisibility({ 'hudSec1', 'hudSec2', 'hudSec3', 'txtMode', 'btnHudCompact' },
                        function(c) return not cmp[c] end)
@@ -11175,54 +11177,6 @@ function hudRefreshHeader()
     if who then label = label .. ' · ' .. tostring(who) end
     pcall(function() UI.setValue('txtHdrInfo', label) end)
 end
-
--- ── Scroll extent ────────────────────────────────────────────────────────
--- TTS does not auto-size VerticalScrollView content, so mainBody gets an
--- explicit `height` = sum of the rows that are currently active. This table
--- mirrors the preferredHeights in buildUI(); keep them in sync.
-HUD_BODY_ROWS = {
-    { 'txtPhase', 20 }, { 'hudRowRoundCrown', 18 }, { 'txtMode', 18 },
-    { 'txtTurn', 36 }, { 'btnStart', 40 }, { 'hudSec1', 46 },
-    { 'btnReady', 40 }, { 'btnGold', 38 }, { 'btnDraw', 38 }, { 'btnEnd', 38 },
-    { 'txtTurnTimer', 22 }, { 'hudSec2', 70 }, { 'txtGold', 108 },
-    { 'btnAbility', 38 }, { 'btnAbility2', 38 }, { 'btnUniqueAbility', 34 },
-    { 'btnDistrictLab', 34 }, { 'btnDistrictMuseum', 34 }, { 'btnDistrictArmory', 34 },
-    { 'pnlTarget', 160 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 44 },
-}
-HUD_BODY_SPACING, HUD_BODY_PADDING = 5, 8 + 10 + 6   -- spacing, top+bottom+slack
-
-function hudIsActive(id)
-    local ok, v = pcall(function() return UI.getAttribute(id, 'active') end)
-    if not ok then return true end
-    return tostring(v or ''):lower() ~= 'false'
-end
-
-function hudRefreshBodyHeight()
-    HUD.pending = false
-    local total, rows = 0, 0
-    for _, row in ipairs(HUD_BODY_ROWS) do
-        if hudIsActive(row[1]) then total = total + row[2]; rows = rows + 1 end
-    end
-    if hudIsActive('btnBotsToggle') then   -- hudSec3: button + optional bot panel
-        total = total + 28 + (hudIsActive('pnlBotsGame') and 94 or 0)
-        rows = rows + 1
-    end
-    if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
-    total = total + HUD_BODY_PADDING
-    if HUD.bodyHeight ~= total then
-        HUD.bodyHeight = total
-        pcall(function() UI.setAttribute('mainBody', 'height', tostring(total)) end)
-    end
-end
-
--- Coalesce bursts of btn() calls into one measurement next frame. A slow
--- poll backs this up for the many direct UI.setAttribute(...,'active') sites.
-function hudScheduleBodyHeight()
-    if HUD.pending then return end
-    HUD.pending = true
-    Wait.frames(function() hudRefreshBodyHeight() end, 1)
-end
-Wait.time(function() hudRefreshBodyHeight() end, 0.5, -1)
 
 function hudSetFlag(bucket, player, value)
     local c = player and player.color
@@ -11339,7 +11293,6 @@ function onBtnBotsToggle(player)
     if current == 'true' then
         UI.setAttribute('pnlBotsGame', 'active', 'false')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
-        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     else
         -- Sync all toggle states from G.bots before showing
         local colors = {'Red','Green','Blue','White','Pink','Yellow','Orange','Purple'}
@@ -11350,7 +11303,6 @@ function onBtnBotsToggle(player)
         end
         UI.setAttribute('pnlBotsGame', 'active', 'true')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▴')
-        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     end
 end
 
