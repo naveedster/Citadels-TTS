@@ -1930,12 +1930,17 @@ function buildUI()
                    bar on screen while the body may hang anywhere below it.
                    Never setAttribute its size/position from Lua: that snaps
                    a dragged panel back to the default spot.
-         mainHeader   30 px title bar = drag handle + per-player toggles
-         mainBodyHost transparent, non-raycast sizing shim (fixed 1000 px)
-           mainBody   coloured VerticalLayout. As a *nested* layout it is
-                      sized by Unity from its active children, so the dark
-                      background always ends at the last visible row, for
-                      each player separately, with no Lua measuring.
+         mainHeader  30 px title bar = drag handle + per-player toggles
+         mainBody    270 px Panel with an explicit height (default 570, so a
+                     full turn view with 8 players fits and the panel ends at
+                     y ~730). hudRefreshBodyHeight() raises it when targeting
+                     panels / Manage Bots / extra ability buttons need more.
+           mainRows  VerticalLayout, childForceExpandHeight="false"; every
+                     row carries preferredHeight + flexibleHeight="0". TTS
+                     gives layouts without an explicit height the full screen
+                     height and hands the slack to any child with flexible
+                     height, which stretched Bug/Feature and the timer
+                     buttons to ~120 px in the live test.
      Per-player collapse / compact state lives in HUD (Lua) and is applied with
      the `visibility` attribute, so one player's choice never affects another. -->
 <Panel id="mainPanel"
@@ -1976,18 +1981,17 @@ function buildUI()
     </HorizontalLayout>
   </Panel>
 
-  <!-- Body: sizing shim + self-sizing content column (see comment above) -->
-  <VerticalLayout id="mainBodyHost" rectAlignment="UpperCenter" offsetXY="0 -30"
-                  width="270" height="1000" color="#00000000" raycastTarget="false"
-                  childForceExpandHeight="false" childAlignment="UpperCenter">
-  <VerticalLayout id="mainBody" color="#111122EE"
+  <!-- Body (see comment above). HUD_BODY_ROWS in Lua mirrors the rows. -->
+  <Panel id="mainBody" rectAlignment="UpperCenter" offsetXY="0 -30"
+         width="270" height="570" color="#111122EE">
+  <VerticalLayout id="mainRows"
                   childForceExpandHeight="false"
-                  spacing="4" padding="10 16 8 10" childAlignment="UpperCenter">
+                  spacing="3" padding="10 12 8 8" childAlignment="UpperCenter">
 
     <Text id="txtPhase" fontSize="12" color="#AADDFF"
-          alignment="MiddleCenter" preferredHeight="18">Phase: SETUP</Text>
+          alignment="MiddleCenter" preferredHeight="18" flexibleHeight="0">Phase: SETUP</Text>
 
-    <HorizontalLayout id="hudRowRoundCrown" spacing="4" preferredHeight="16">
+    <HorizontalLayout id="hudRowRoundCrown" spacing="4" preferredHeight="16" flexibleHeight="0">
       <Text id="txtRound" fontSize="11" color="#AAAAAA"
             alignment="MiddleCenter">Round: —</Text>
       <Text id="txtCrown" fontSize="11" color="#FFD88A"
@@ -1995,41 +1999,41 @@ function buildUI()
     </HorizontalLayout>
 
     <Text id="txtMode" fontSize="10" color="#88CCFF"
-          alignment="MiddleCenter" preferredHeight="16">Mode: —</Text>
+          alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Mode: —</Text>
 
     <Text id="txtTurn" fontSize="12" color="#88FF88"
-          alignment="MiddleCenter" preferredHeight="34">—</Text>
+          alignment="MiddleCenter" preferredHeight="30" flexibleHeight="0">—</Text>
 
     <Button id="btnStart" fontSize="13" color="white"
             colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
-            preferredHeight="36" onClick="onBtnStart"
+            preferredHeight="36" flexibleHeight="0" onClick="onBtnStart"
                 tooltip="Begin the game with the current setup options.">
       ▶  Start Game
     </Button>
 
     <!-- Secondary chrome #1 (hidden in compact view): debug + feedback -->
-    <VerticalLayout id="hudSec1" spacing="3" childForceExpandHeight="false">
+    <VerticalLayout id="hudSec1" spacing="3" preferredHeight="43" flexibleHeight="0" childForceExpandHeight="false">
       <!-- Debug mode toggle — console is visible to all players, use only for testing! -->
-      <HorizontalLayout spacing="6" preferredHeight="18">
+      <HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">
         <Toggle id="togDebug" fontSize="9" color="#FF8888"
                 onValueChanged="onDebugToggle"
                 tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices."
                 >🔧 Debug Logging (test only — spoils secrets!)</Toggle>
       </HorizontalLayout>
 
-      <HorizontalLayout spacing="4" preferredHeight="22" childForceExpandWidth="false">
+      <HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">
         <Text fontSize="10" color="#FFBB88" preferredWidth="64" flexibleWidth="0"
               alignment="MiddleLeft"
               tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>
         <Button id="btnBugReport" fontSize="9" color="#FF8888"
                 colors="#4A1A00|#993300|#2A0F00|#4A1A00"
-                preferredHeight="22" flexibleWidth="1" onClick="onBtnBugReport"
+                preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport"
                 tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">
           🐛  Bug
         </Button>
         <Button id="btnFeatureIdea" fontSize="9" color="#AADDFF"
                 colors="#1A334A|#336699|#0F2233|#1A334A"
-                preferredHeight="22" flexibleWidth="1" onClick="onBtnFeatureIdea"
+                preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea"
                 tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">
           💡  Feature
         </Button>
@@ -2038,59 +2042,59 @@ function buildUI()
 
     <Button id="btnReady" fontSize="13" color="white"
             colors="#1A5276|#2E86C1|#154360|#1A5276"
-            preferredHeight="36" onClick="onBtnReady" active="false"
+            preferredHeight="36" flexibleHeight="0" onClick="onBtnReady" active="false"
             text="✔  I've Chosen My Character"
                 tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm.">
     </Button>
 
     <Button id="btnGold" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="32" onClick="onBtnGold" active="false"
+            preferredHeight="32" flexibleHeight="0" onClick="onBtnGold" active="false"
                 tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">
       💰  Take 2 Gold
     </Button>
 
     <Button id="btnDraw" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="32" onClick="onBtnDraw" active="false"
+            preferredHeight="32" flexibleHeight="0" onClick="onBtnDraw" active="false"
                 tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">
       🃏  Draw 2 Cards
     </Button>
 
     <Button id="btnEnd" fontSize="13" color="white"
             colors="#922B21|#E74C3C|#641E16|#922B21"
-            preferredHeight="32" onClick="onBtnEnd" active="false"
+            preferredHeight="32" flexibleHeight="0" onClick="onBtnEnd" active="false"
                 tooltip="End your turn. You must gather resources first. Return extra cards to deck if required.">
       ⏭  End Turn
     </Button>
 
     <Text id="txtTurnTimer" fontSize="12" color="#FFCC66"
-          alignment="MiddleCenter" preferredHeight="20" active="false">⏱ —</Text>
+          alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0" active="false">⏱ —</Text>
 
     <!-- Secondary chrome #2 (hidden in compact view): auto-end + timer settings -->
-    <VerticalLayout id="hudSec2" spacing="3" childForceExpandHeight="false">
-      <HorizontalLayout spacing="6" preferredHeight="18">
+    <VerticalLayout id="hudSec2" spacing="3" preferredHeight="64" flexibleHeight="0" childForceExpandHeight="false">
+      <HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">
         <Toggle id="togAutoEnd" fontSize="10" color="#A8FFB0"
                 onValueChanged="onAutoEndToggle"
                 tooltip="Automatically end the current human player's turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">✅ Auto End When Done</Toggle>
       </HorizontalLayout>
 
-      <HorizontalLayout spacing="6" preferredHeight="18">
+      <HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">
         <Toggle id="togTurnTimer" fontSize="10" color="#FFCC88"
                 onValueChanged="onTurnTimerToggle"
                 tooltip="When enabled, humans get a countdown on character selection and on their turn. If time runs out the script auto-picks / auto-ends for them.">⏱ Turn Timer</Toggle>
       </HorizontalLayout>
-      <HorizontalLayout spacing="4" preferredHeight="22">
-        <Button id="btnTimer30" fontSize="10" color="white" preferredHeight="22"
+      <HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0">
+        <Button id="btnTimer30" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0"
                 colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_30"
                 tooltip="Set turn timer to 30 seconds">30s</Button>
-        <Button id="btnTimer60" fontSize="10" color="white" preferredHeight="22"
+        <Button id="btnTimer60" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0"
                 colors="#446644|#66AA66|#335533|#446644" onClick="onBtnTimerDur_60"
                 tooltip="Set turn timer to 60 seconds">60s</Button>
-        <Button id="btnTimer90" fontSize="10" color="white" preferredHeight="22"
+        <Button id="btnTimer90" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0"
                 colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_90"
                 tooltip="Set turn timer to 90 seconds">90s</Button>
-        <Button id="btnTimer120" fontSize="10" color="white" preferredHeight="22"
+        <Button id="btnTimer120" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0"
                 colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_120"
                 tooltip="Set turn timer to 2 minutes">2m</Button>
       </HorizontalLayout>
@@ -2099,135 +2103,135 @@ function buildUI()
     <!-- Score table: one line per seated player; updateGoldUI() sets the
          preferredHeight to match the line count. -->
     <Text id="txtGold" fontSize="10" color="#FFD700"
-          alignment="MiddleCenter" preferredHeight="20">Gold: —</Text>
+          alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>
 
     <Button id="btnAbility" text="✨  Use Ability" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="32" onClick="onBtnAbility" active="false"
+            preferredHeight="32" flexibleHeight="0" onClick="onBtnAbility" active="false"
                 tooltip="Use your character's special ability. Each ability can only be used once per turn." />
 
     <Button id="btnAbility2" text="✨  Ability 2" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="32" onClick="onBtnAbility2" active="false"
+            preferredHeight="32" flexibleHeight="0" onClick="onBtnAbility2" active="false"
                 tooltip="Use your character's second ability option." />
 
     <Button id="btnUniqueAbility" text="🔨  Smithy: Pay 2g → Draw 3" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="30" onClick="onBtnUniqueAbility" active="false"
+            preferredHeight="30" flexibleHeight="0" onClick="onBtnUniqueAbility" active="false"
                 tooltip="Pay 2 gold to draw 3 district cards." />
     <Button id="btnDistrictLab" text="🧪  Lab: Discard card → +2g" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="30" onClick="onBtnDistrictLab" active="false"
+            preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictLab" active="false"
                 tooltip="Once per turn: drag a district card face-down onto the deck, then click to confirm and gain 2 gold." />
     <Button id="btnDistrictMuseum" text="🏛  Museum: Tuck card (+1pt)" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="30" onClick="onBtnDistrictMuseum" active="false"
+            preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictMuseum" active="false"
                 tooltip="Once per turn: tuck a card from your hand under the Museum for +1 point at game end." />
     <Button id="btnDistrictArmory" text="💥  Armory: Sacrifice → Destroy" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="30" onClick="onBtnDistrictArmory" active="false"
+            preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictArmory" active="false"
                 tooltip="Sacrifice the Armory to destroy any district in any opponent's city." />
 
     <!-- Rank Targeting Panel (shown during ability targeting) -->
     <Panel id="pnlTarget" color="#00000055" active="false"
-           preferredHeight="176">
+           preferredHeight="176" flexibleHeight="0">
       <VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter">
         <Text id="txtTargetPrompt" fontSize="11" color="#FFDD88"
-              alignment="MiddleCenter" preferredHeight="32">Choose a rank:</Text>
+              alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Choose a rank:</Text>
         <GridLayout cellSize="72 30" spacing="3" childAlignment="MiddleCenter">
           <Button id="btnRank1" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_1"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_1"
                 tooltip="Select rank 1">1</Button>
           <Button id="btnRank2" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_2"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_2"
                 tooltip="Select rank 2">2</Button>
           <Button id="btnRank3" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_3"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_3"
                 tooltip="Select rank 3">3</Button>
           <Button id="btnRank4" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_4"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_4"
                 tooltip="Select rank 4">4</Button>
           <Button id="btnRank5" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_5"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_5"
                 tooltip="Select rank 5">5</Button>
           <Button id="btnRank6" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_6"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_6"
                 tooltip="Select rank 6">6</Button>
           <Button id="btnRank7" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_7"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_7"
                 tooltip="Select rank 7">7</Button>
           <Button id="btnRank8" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_8"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_8"
                 tooltip="Select rank 8">8</Button>
           <Button id="btnRank9" fontSize="11" color="white" colors="#333366|#5566CC|#222244|#333366"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetRank_9"
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_9"
                 tooltip="Select rank 9">9</Button>
           <Button fontSize="11" color="white" colors="#6B2222|#CC3333|#4A1515|#6B2222"
-                  preferredWidth="72" preferredHeight="30" onClick="onTargetCancel">✕ Cancel</Button>
+                  preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>
         </GridLayout>
       </VerticalLayout>
     </Panel>
 
     <!-- Player Targeting Panel (shown during abilities that target players) -->
     <Panel id="pnlTargetPlayer" color="#00000055" active="false"
-           preferredHeight="230">
+           preferredHeight="230" flexibleHeight="0">
       <VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter">
         <Text id="txtTargetPrompt" fontSize="11" color="#FFDD88"
-              alignment="MiddleCenter" preferredHeight="40">Choose a player:</Text>
+              alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">Choose a player:</Text>
         <Button id="btnPick1" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_1" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_1" active="false" />
         <Button id="btnPick2" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_2" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_2" active="false" />
         <Button id="btnPick3" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_3" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_3" active="false" />
         <Button id="btnPick4" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_4" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_4" active="false" />
         <Button id="btnPick5" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_5" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_5" active="false" />
         <Button id="btnPick6" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_6" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_6" active="false" />
         <Button id="btnPick7" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_7" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_7" active="false" />
         <Button id="btnPick8" text="—" fontSize="11" color="white" colors="#225533|#33AA66|#1A4428|#225533"
-                preferredHeight="28" onClick="onBtnPick_8" active="false" />
+                preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_8" active="false" />
         <Button fontSize="11" color="white" colors="#6B2222|#CC3333|#4A1515|#6B2222"
-                preferredHeight="28" onClick="onTargetCancel">✕ Cancel</Button>
+                preferredHeight="28" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>
       </VerticalLayout>
     </Panel>
 
     <Text id="txtStatus" fontSize="11" color="#CCCCCC"
-          alignment="MiddleCenter" preferredHeight="40">
+          alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">
       Configure cast on the left, then press Start Game.
     </Text>
 
     <!-- Secondary chrome #3 (hidden in compact view): in-game bot management -->
-    <VerticalLayout id="hudSec3" spacing="4" childForceExpandHeight="false">
+    <VerticalLayout id="hudSec3" spacing="3" flexibleHeight="0" childForceExpandHeight="false">
       <Button id="btnBotsToggle" fontSize="11" color="white"
               colors="#1A3A4A|#2E6680|#0F2233|#1A3A4A"
-              preferredHeight="26" onClick="onBtnBotsToggle" active="false"
+              preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false"
               tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>
 
-      <Panel id="pnlBotsGame" color="#0d1a2aCC" active="false" preferredHeight="90">
+      <Panel id="pnlBotsGame" color="#0d1a2aCC" active="false" preferredHeight="90" flexibleHeight="0">
         <VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter">
-          <Text fontSize="9" color="#88CCFF" alignment="MiddleCenter" preferredHeight="16">Toggle computer players:</Text>
-          <HorizontalLayout spacing="3" preferredHeight="22">
-            <Toggle id="togBotG_Red"    fontSize="9" color="#FF6666" preferredHeight="22" onValueChanged="onBotToggleGame">Red</Toggle>
-            <Toggle id="togBotG_Green"  fontSize="9" color="#66FF66" preferredHeight="22" onValueChanged="onBotToggleGame">Green</Toggle>
-            <Toggle id="togBotG_Blue"   fontSize="9" color="#6699FF" preferredHeight="22" onValueChanged="onBotToggleGame">Blue</Toggle>
-            <Toggle id="togBotG_White"  fontSize="9" color="white"   preferredHeight="22" onValueChanged="onBotToggleGame">White</Toggle>
+          <Text fontSize="9" color="#88CCFF" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Toggle computer players:</Text>
+          <HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">
+            <Toggle id="togBotG_Red"    fontSize="9" color="#FF6666" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Red</Toggle>
+            <Toggle id="togBotG_Green"  fontSize="9" color="#66FF66" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Green</Toggle>
+            <Toggle id="togBotG_Blue"   fontSize="9" color="#6699FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Blue</Toggle>
+            <Toggle id="togBotG_White"  fontSize="9" color="white"   preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">White</Toggle>
           </HorizontalLayout>
-          <HorizontalLayout spacing="3" preferredHeight="22">
-            <Toggle id="togBotG_Pink"   fontSize="9" color="#FF88CC" preferredHeight="22" onValueChanged="onBotToggleGame">Pink</Toggle>
-            <Toggle id="togBotG_Yellow" fontSize="9" color="#FFEE44" preferredHeight="22" onValueChanged="onBotToggleGame">Yellow</Toggle>
-            <Toggle id="togBotG_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" onValueChanged="onBotToggleGame">Orange</Toggle>
-            <Toggle id="togBotG_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" onValueChanged="onBotToggleGame">Purple</Toggle>
+          <HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">
+            <Toggle id="togBotG_Pink"   fontSize="9" color="#FF88CC" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Pink</Toggle>
+            <Toggle id="togBotG_Yellow" fontSize="9" color="#FFEE44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Yellow</Toggle>
+            <Toggle id="togBotG_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Orange</Toggle>
+            <Toggle id="togBotG_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Purple</Toggle>
           </HorizontalLayout>
         </VerticalLayout>
       </Panel>
     </VerticalLayout>
 
   </VerticalLayout>
-  </VerticalLayout>
+  </Panel>
 </Panel>
 ]], rankRows))
 
@@ -2235,6 +2239,7 @@ function buildUI()
     refreshScenarioDisplay()
     refreshManualButtons()
     refreshManualValidation()
+    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
 end
 
 -- ============================================================
@@ -2257,7 +2262,10 @@ local function setTurnUI(t, color)
     if hudRefreshHeader then hudRefreshHeader() end
 end
 local function setStatus(t)  UI.setValue('txtStatus',t) end
-local function btn(id,on)    UI.setAttribute(id,'active',on and 'true' or 'false') end
+local function btn(id,on)
+    UI.setAttribute(id,'active',on and 'true' or 'false')
+    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
+end
 local function btnColor(id,active)
     local on  = '#1B6B3A|#27AE60|#145A32|#1B6B3A'
     local off = '#333355|#5555AA|#222244|#333355'
@@ -11178,6 +11186,65 @@ function hudRefreshHeader()
     pcall(function() UI.setValue('txtHdrInfo', label) end)
 end
 
+-- ── Body height ──────────────────────────────────────────────────────────
+-- mainBody is a fixed-height Panel (HUD_BODY_MIN fits Setup and a full turn
+-- view with 8 players). When the active rows need more (targeting panels,
+-- Manage Bots, several ability buttons) the height is raised to fit, and it
+-- drops back to the floor afterwards. Rows are read from their current
+-- preferredHeight so txtGold / pnlTargetPlayer, which resize themselves, are
+-- measured correctly. Keep the fallbacks in sync with buildUI().
+HUD_BODY_MIN = 570
+HUD_BODY_ROWS = {
+    { 'txtPhase', 18 }, { 'hudRowRoundCrown', 16 }, { 'txtMode', 16 },
+    { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 43 },
+    { 'btnReady', 36 }, { 'btnGold', 32 }, { 'btnDraw', 32 }, { 'btnEnd', 32 },
+    { 'txtTurnTimer', 20 }, { 'hudSec2', 64 }, { 'txtGold', 20 },
+    { 'btnAbility', 32 }, { 'btnAbility2', 32 }, { 'btnUniqueAbility', 30 },
+    { 'btnDistrictLab', 30 }, { 'btnDistrictMuseum', 30 }, { 'btnDistrictArmory', 30 },
+    { 'pnlTarget', 176 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 40 },
+}
+HUD_BODY_SPACING, HUD_BODY_PADDING = 3, 8 + 8 + 4   -- spacing, top+bottom+slack
+
+function hudAttr(id, attr)
+    local ok, v = pcall(function() return UI.getAttribute(id, attr) end)
+    if ok then return v end
+    return nil
+end
+
+function hudIsActive(id)
+    return tostring(hudAttr(id, 'active') or ''):lower() ~= 'false'
+end
+
+function hudRefreshBodyHeight()
+    HUD.pending = false
+    local total, rows = 0, 0
+    for _, row in ipairs(HUD_BODY_ROWS) do
+        if hudIsActive(row[1]) then
+            total = total + (tonumber(hudAttr(row[1], 'preferredHeight')) or row[2])
+            rows = rows + 1
+        end
+    end
+    if hudIsActive('btnBotsToggle') then   -- hudSec3: button + optional bot panel
+        total = total + 26 + (hudIsActive('pnlBotsGame') and 93 or 0)
+        rows = rows + 1
+    end
+    if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
+    total = math.max(HUD_BODY_MIN, total + HUD_BODY_PADDING)
+    if HUD.bodyHeight ~= total then
+        HUD.bodyHeight = total
+        pcall(function() UI.setAttribute('mainBody', 'height', tostring(total)) end)
+    end
+end
+
+-- Coalesce bursts of btn() calls into one measurement next frame. A slow
+-- poll backs this up for the many direct UI.setAttribute(...,'active') sites.
+function hudScheduleBodyHeight()
+    if HUD.pending then return end
+    HUD.pending = true
+    Wait.frames(function() hudRefreshBodyHeight() end, 1)
+end
+Wait.time(function() hudRefreshBodyHeight() end, 0.5, -1)
+
 function hudSetFlag(bucket, player, value)
     local c = player and player.color
     if not c or c == '' then return end
@@ -11293,6 +11360,7 @@ function onBtnBotsToggle(player)
     if current == 'true' then
         UI.setAttribute('pnlBotsGame', 'active', 'false')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     else
         -- Sync all toggle states from G.bots before showing
         local colors = {'Red','Green','Blue','White','Pink','Yellow','Orange','Purple'}
@@ -11303,6 +11371,7 @@ function onBtnBotsToggle(player)
         end
         UI.setAttribute('pnlBotsGame', 'active', 'true')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▴')
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     end
 end
 
