@@ -2,9 +2,18 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
-## Unreleased (main) — Reset Table crash fix
+## Unreleased (main) — Setup Hub and per-player HUD layouts
 
 Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tts/objects/Global.lua`). Not yet republished to the Workshop.
+
+- **Unified Setup Hub** — Character Setup and Unique Districts now share one left-side panel with `Characters` | `Unique Districts` tabs. Unique-district buttons keep a fixed height (`preferredHeight` + `flexibleHeight="0"`) so they no longer stretch. The hub hides when the game starts and comes back on Reset Table / Play Again. Start Game is also on the hub footer.
+- **Per-player UI picker** — each seated player can choose a HUD layout and visual theme without changing anyone else's view (`visibility` + a Lua preferences table). A compact picker appears on load / seat; every layout has a `UI` button to reopen it.
+- **Three synced HUD layouts** sharing the existing state-update pipeline: Floating Card (default, ~270 px, draggable, collapsible), Top Command Ribbon (below the TTS toolbar, sides of the table left open), and Minimalist Pill + contextual dock.
+- **Two visual themes**, switchable per player: Medieval Thematic (dark oak, parchment, antique gold `#C8A45D`) and Modern Dark (slate). No external image URLs.
+- Targeting prompts that used to share the duplicate id `txtTargetPrompt` now use `txtTargetPrompt` (rank) and `txtTargetPromptPlayer` (player/district), kept in sync by the HUD pipeline.
+- Main-chunk locals stay under the Lua 5.2 limit of 200 (new HUD state lives on the global `HUD` table).
+
+## Unreleased (main) — Reset Table crash fix
 
 - **Reset Table no longer crashes** with `Value cannot be null. Parameter name: key` right after `Game reset by host.`, and can no longer get stuck on "Resetting...". Root cause: the reset re-scanned the table (`getAllObjects()`) in the same frame as its own `takeObject`/deck-merge calls; TTS raises a .NET exception for that which Lua `pcall` cannot catch. Each step now takes one snapshot before mutating, cards go into home decks via `putObject`, and the steps run on a flat, token-guarded schedule with an always-run finalizer.
 - Re-clicking Reset after ~12s recovers if a previous pass died mid-way; failed steps are reported in chat.

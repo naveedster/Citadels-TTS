@@ -254,3 +254,19 @@
   side-button refusal unchanged; random auto-pick fallback leaves no pool card in hand;
   `advanceSelection` spreading a card out of the previous chooser's hand. The same harness
   against `main` reproduces the report (lock-in refused, card recaptured by the hand).
+
+## Setup Hub and per-player HUD layouts (2026-12-28)
+- Character Setup and Unique Districts are one Setup Hub with tabs. Unique-district
+  toggles use `preferredHeight` + `flexibleHeight="0"` so they no longer stretch.
+- Each seated player can pick Floating Card / Top Command Ribbon / Minimalist Pill and
+  Medieval / Modern Dark independently via XML `visibility` and `HUD.prefs`.
+- Canonical HUD ids stay on the medieval Floating Card. `UI.setAttribute` / `UI.setValue`
+  are wrapped so the other layout/theme copies stay in sync.
+- Duplicate `txtTargetPrompt` ids were split; player/district targeting uses
+  `txtTargetPromptPlayer`, mirrored from the original prompt updates.
+- **200-local limit:** all new HUD state lives on the global `HUD` table. Main chunk is
+  195 locals (`luac5.2 -l`).
+- **Verification:** `luac5.2 -p`; generated XML parses with 551 unique ids and no
+  duplicates; every XML handler exists in Lua; mocked-TTS harness covers default card
+  layout, per-player ribbon/theme switch, picker dismiss, setup-tab switching, hub
+  hide/restore, and collapse. Live TTS playtest is still required.
