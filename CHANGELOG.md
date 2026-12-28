@@ -12,6 +12,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - **Two visual themes**, switchable per player: Medieval Thematic (dark oak, parchment, antique gold `#C8A45D`) and Modern Dark (slate). No external image URLs.
 - Targeting prompts that used to share the duplicate id `txtTargetPrompt` now use `txtTargetPrompt` (rank) and `txtTargetPromptPlayer` (player/district), kept in sync by the HUD pipeline.
 - Main-chunk locals stay under the Lua 5.2 limit of 200 (new HUD state lives on the global `HUD` table).
+- **Playtest fixes:** TTS MoonSharp cannot assign `UI.setAttribute` / `UI.setValue`, so HUD mirroring now shadows `UI` with a proxy table around `HUD.rawUI`. Buttons use explicit `textColor`. The Top Command Ribbon sits below the TTS 2.0 toolbar. The Pill dock starts compact and grows only when details or targeting are open. Setup Hub cast list, icon-button widths, Auto End label, and Floating Card empty padding were tightened.
 
 ## Unreleased (main) — Reset Table crash fix
 

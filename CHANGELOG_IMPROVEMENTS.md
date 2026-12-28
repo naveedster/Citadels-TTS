@@ -270,3 +270,8 @@
   duplicates; every XML handler exists in Lua; mocked-TTS harness covers default card
   layout, per-player ribbon/theme switch, picker dismiss, setup-tab switching, hub
   hide/restore, and collapse. Live TTS playtest is still required.
+- **Playtest follow-up:** `HUD.installUiWrap` no longer assigns methods on TTS `UI`
+  userdata. It stores the real API on `HUD.rawUI` and replaces global `UI` with a
+  proxy table. Buttons set `textColor`. Ribbon sits below the TTS 2.0 toolbar. Pill
+  dock height is computed from visible actions/details/targeting. Setup Hub cast
+  list, icon buttons, Auto End label, and Floating Card min height were tightened.

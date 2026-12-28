@@ -1524,7 +1524,7 @@ HUD.themePalettes = {
         btnWarn='#6B1010|#AA2222|#500000|#6B1010',
         btnRank='#3A2A1C|#6B4E2A|#24180F|#3A2A1C',
         btnPick='#1B5A32|#2E8A4A|#123D22|#1B5A32',
-        toggle='#F3E6C8', picker='#2A1C12F8',
+        toggle='#F3E6C8', picker='#2A1C12F8', textColor='#F5ECD7',
     },
     modern = {
         panel='#1B2330F5', header='#121821F8', border='#3D4C63FF', body='#161D28F2',
@@ -1540,7 +1540,7 @@ HUD.themePalettes = {
         btnWarn='#6B1010|#AA2222|#500000|#6B1010',
         btnRank='#333366|#5566CC|#222244|#333366',
         btnPick='#225533|#33AA66|#1A4428|#225533',
-        toggle='#E8EEF7', picker='#1B2330F8',
+        toggle='#E8EEF7', picker='#1B2330F8', textColor='#FFFFFF',
     },
 }
 HUD.MIRROR_IDS = {
@@ -1649,19 +1649,42 @@ end
 
 function HUD.installUiWrap()
     if HUD.uiWrapped or not UI then return end
-    HUD.rawSetXml = UI.setXml
-    HUD.rawSetAttribute = UI.setAttribute
-    HUD.rawSetValue = UI.setValue
-    HUD.rawGetAttribute = UI.getAttribute
-    HUD.rawGetValue = UI.getValue
-    UI.setAttribute = function(id, attr, value)
-        HUD.rawSetAttribute(id, attr, value)
-        HUD.mirrorAttribute(id, attr, value)
-    end
-    UI.setValue = function(id, value)
-        HUD.rawSetValue(id, value)
-        HUD.mirrorValue(id, value)
-    end
+    -- TTS MoonSharp UI is userdata: members cannot be assigned. Shadow the
+    -- global with a proxy table and keep the real API on HUD.rawUI.
+    HUD.rawUI = UI
+    HUD.rawSetXml = function(xml) return HUD.rawUI.setXml(xml) end
+    HUD.rawSetAttribute = function(id, attr, value) return HUD.rawUI.setAttribute(id, attr, value) end
+    HUD.rawSetValue = function(id, value) return HUD.rawUI.setValue(id, value) end
+    HUD.rawGetAttribute = function(id, attr) return HUD.rawUI.getAttribute(id, attr) end
+    HUD.rawGetValue = function(id) return HUD.rawUI.getValue(id) end
+    HUD.uiProxy = {}
+    setmetatable(HUD.uiProxy, {
+        __index = function(_, key)
+            if key == 'setAttribute' then
+                return function(id, attr, value)
+                    HUD.rawUI.setAttribute(id, attr, value)
+                    HUD.mirrorAttribute(id, attr, value)
+                end
+            end
+            if key == 'setValue' then
+                return function(id, value)
+                    HUD.rawUI.setValue(id, value)
+                    HUD.mirrorValue(id, value)
+                end
+            end
+            local member = HUD.rawUI[key]
+            if type(member) == 'function' then
+                return function(...)
+                    return HUD.rawUI[key](...)
+                end
+            end
+            return member
+        end,
+        __newindex = function(_, key, value)
+            HUD.rawUI[key] = value
+        end,
+    })
+    UI = HUD.uiProxy
     HUD.uiWrapped = true
 end
 
@@ -1673,8 +1696,8 @@ function HUD.xmlButton(id, label, palKey, pal, height, onClick, tooltip, extra)
     extra = extra or ''
     tooltip = tooltip or ''
     return string.format(
-        '<Button id="%s" fontSize="12" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="%s" tooltip="%s"%s>%s</Button>',
-        id, pal[palKey] or pal.btnMuted, height, onClick, tooltip, extra, label
+        '<Button id="%s" fontSize="12" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="%s" tooltip="%s"%s>%s</Button>',
+        id, pal.textColor or '#FFFFFF', pal[palKey] or pal.btnMuted, height, onClick, tooltip, extra, label
     )
 end
 
@@ -1683,15 +1706,15 @@ function HUD.xmlTargeting(prefix, pal)
     local ranks = {}
     for i = 1, 9 do
         ranks[#ranks + 1] = string.format(
-            '<Button id="%s" fontSize="11" color="white" colors="%s" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_%d" tooltip="Select rank %d">%d</Button>',
-            x('btnRank'..i), pal.btnRank, i, i, i
+            '<Button id="%s" fontSize="11" textColor="%s" colors="%s" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetRank_%d" tooltip="Select rank %d">%d</Button>',
+            x('btnRank'..i), pal.textColor or '#FFFFFF', pal.btnRank, i, i, i
         )
     end
     local picks = {}
     for i = 1, 8 do
         picks[#picks + 1] = string.format(
-            '<Button id="%s" text="—" fontSize="11" color="white" colors="%s" preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_%d" active="false" />',
-            x('btnPick'..i), pal.btnPick, i
+            '<Button id="%s" text="—" fontSize="11" textColor="%s" colors="%s" preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_%d" active="false" />',
+            x('btnPick'..i), pal.textColor or '#FFFFFF', pal.btnPick, i
         )
     end
     return table.concat({
@@ -1700,13 +1723,13 @@ function HUD.xmlTargeting(prefix, pal)
         '<Text id="', x('txtTargetPrompt'), '" fontSize="11" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Choose a rank:</Text>',
         '<GridLayout cellSize="72 30" spacing="3" childAlignment="MiddleCenter">',
         table.concat(ranks, ''),
-        '<Button fontSize="11" color="white" colors="', pal.btnDanger, '" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
+        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
         '</GridLayout></VerticalLayout></Panel>',
         '<Panel id="', x('pnlTargetPlayer'), '" color="#00000055" active="false" preferredHeight="230" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtTargetPromptPlayer'), '" fontSize="11" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">Choose a player:</Text>',
         table.concat(picks, ''),
-        '<Button fontSize="11" color="white" colors="', pal.btnDanger, '" preferredHeight="28" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
+        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredHeight="28" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
         '</VerticalLayout></Panel>',
     })
 end
@@ -1720,24 +1743,24 @@ function HUD.xmlTools(prefix, pal)
         '</HorizontalLayout>',
         '<HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">',
         '<Text fontSize="10" color="', pal.muted, '" preferredWidth="64" flexibleWidth="0" alignment="MiddleLeft" tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>',
-        '<Button id="', x('btnBugReport'), '" fontSize="9" color="#FF8888" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
-        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" color="', pal.accent, '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
+        '<Button id="', x('btnBugReport'), '" fontSize="9" textColor="#F5ECD7" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
+        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec2'), '" spacing="3" preferredHeight="64" flexibleHeight="0" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
-        '<Toggle id="', x('togAutoEnd'), '" fontSize="10" color="', pal.turn, '" onValueChanged="onAutoEndToggle" tooltip="Automatically end the current human player\'s turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">✅ Auto End When Done</Toggle>',
+        '<Toggle id="', x('togAutoEnd'), '" fontSize="10" color="', pal.turn, '" onValueChanged="onAutoEndToggle" tooltip="Automatically end the current human player\'s turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">Auto End When Done</Toggle>',
         '</HorizontalLayout>',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
         '<Toggle id="', x('togTurnTimer'), '" fontSize="10" color="', pal.accent, '" onValueChanged="onTurnTimerToggle" tooltip="When enabled, humans get a countdown on character selection and on their turn. If time runs out the script auto-picks / auto-ends for them.">⏱ Turn Timer</Toggle>',
         '</HorizontalLayout>',
         '<HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0">',
-        '<Button id="', x('btnTimer30'), '" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_30" tooltip="Set turn timer to 30 seconds">30s</Button>',
-        '<Button id="', x('btnTimer60'), '" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0" colors="', pal.btnPrimary, '" onClick="onBtnTimerDur_60" tooltip="Set turn timer to 60 seconds">60s</Button>',
-        '<Button id="', x('btnTimer90'), '" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_90" tooltip="Set turn timer to 90 seconds">90s</Button>',
-        '<Button id="', x('btnTimer120'), '" fontSize="10" color="white" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_120" tooltip="Set turn timer to 2 minutes">2m</Button>',
+        '<Button id="', x('btnTimer30'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_30" tooltip="Set turn timer to 30 seconds">30s</Button>',
+        '<Button id="', x('btnTimer60'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" preferredHeight="22" flexibleHeight="0" colors="', pal.btnPrimary, '" onClick="onBtnTimerDur_60" tooltip="Set turn timer to 60 seconds">60s</Button>',
+        '<Button id="', x('btnTimer90'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_90" tooltip="Set turn timer to 90 seconds">90s</Button>',
+        '<Button id="', x('btnTimer120'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_120" tooltip="Set turn timer to 2 minutes">2m</Button>',
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec3'), '" spacing="3" flexibleHeight="0" childForceExpandHeight="false">',
-        '<Button id="', x('btnBotsToggle'), '" fontSize="11" color="white" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>',
+        '<Button id="', x('btnBotsToggle'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>',
         '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="90" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text fontSize="9" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Toggle computer players:</Text>',
@@ -1760,18 +1783,19 @@ function HUD.xmlActions(prefix, pal, compact)
     local x = function(id) return HUD.xid(prefix, id) end
     local h = compact and 28 or 32
     local fs = compact and 11 or 13
+    local tc = pal.textColor or '#FFFFFF'
     return table.concat({
-        string.format('<Button id="%s" fontSize="%d" color="white" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶  Start Game</Button>', x('btnStart'), fs, pal.btnPrimary),
-        string.format('<Button id="%s" fontSize="%d" color="white" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnReady" active="false" text="✔  I\'ve Chosen My Character" tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm."></Button>', x('btnReady'), fs, pal.btnSecondary),
-        string.format('<Button id="%s" fontSize="%d" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">💰  Take 2 Gold</Button>', x('btnGold'), fs, pal.btnGold, h),
-        string.format('<Button id="%s" fontSize="%d" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnDraw" active="false" tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">🃏  Draw 2 Cards</Button>', x('btnDraw'), fs, pal.btnSecondary, h),
-        string.format('<Button id="%s" text="✨  Use Ability" fontSize="12" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnAbility" active="false" tooltip="Use your character\'s special ability. Each ability can only be used once per turn." />', x('btnAbility'), pal.btnAbility, h),
-        string.format('<Button id="%s" text="✨  Ability 2" fontSize="12" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnAbility2" active="false" tooltip="Use your character\'s second ability option." />', x('btnAbility2'), pal.btnAbility, h),
-        string.format('<Button id="%s" text="🔨  Smithy: Pay 2g → Draw 3" fontSize="12" color="white" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnUniqueAbility" active="false" tooltip="Pay 2 gold to draw 3 district cards." />', x('btnUniqueAbility'), pal.btnDistrict),
-        string.format('<Button id="%s" text="🧪  Lab: Discard card → +2g" fontSize="12" color="white" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictLab" active="false" tooltip="Once per turn: drag a district card face-down onto the deck, then click to confirm and gain 2 gold." />', x('btnDistrictLab'), pal.btnDistrict),
-        string.format('<Button id="%s" text="🏛  Museum: Tuck card (+1pt)" fontSize="12" color="white" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictMuseum" active="false" tooltip="Once per turn: tuck a card from your hand under the Museum for +1 point at game end." />', x('btnDistrictMuseum'), pal.btnDistrict),
-        string.format('<Button id="%s" text="💥  Armory: Sacrifice → Destroy" fontSize="12" color="white" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictArmory" active="false" tooltip="Sacrifice the Armory to destroy any district in any opponent\'s city." />', x('btnDistrictArmory'), pal.btnDistrict),
-        string.format('<Button id="%s" fontSize="%d" color="white" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnEnd" active="false" tooltip="End your turn. You must gather resources first. Return extra cards to deck if required.">⏭  End Turn</Button>', x('btnEnd'), fs, pal.btnDanger, h),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶  Start Game</Button>', x('btnStart'), fs, tc, pal.btnPrimary),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnReady" active="false" text="✔  I\'ve Chosen My Character" tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm."></Button>', x('btnReady'), fs, tc, pal.btnSecondary),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">💰  Take 2 Gold</Button>', x('btnGold'), fs, tc, pal.btnGold, h),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnDraw" active="false" tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">🃏  Draw 2 Cards</Button>', x('btnDraw'), fs, tc, pal.btnSecondary, h),
+        string.format('<Button id="%s" text="✨  Use Ability" fontSize="12" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnAbility" active="false" tooltip="Use your character\'s special ability. Each ability can only be used once per turn." />', x('btnAbility'), tc, pal.btnAbility, h),
+        string.format('<Button id="%s" text="✨  Ability 2" fontSize="12" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnAbility2" active="false" tooltip="Use your character\'s second ability option." />', x('btnAbility2'), tc, pal.btnAbility, h),
+        string.format('<Button id="%s" text="🔨  Smithy: Pay 2g → Draw 3" fontSize="12" textColor="%s" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnUniqueAbility" active="false" tooltip="Pay 2 gold to draw 3 district cards." />', x('btnUniqueAbility'), tc, pal.btnDistrict),
+        string.format('<Button id="%s" text="🧪  Lab: Discard card → +2g" fontSize="12" textColor="%s" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictLab" active="false" tooltip="Once per turn: drag a district card face-down onto the deck, then click to confirm and gain 2 gold." />', x('btnDistrictLab'), tc, pal.btnDistrict),
+        string.format('<Button id="%s" text="🏛  Museum: Tuck card (+1pt)" fontSize="12" textColor="%s" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictMuseum" active="false" tooltip="Once per turn: tuck a card from your hand under the Museum for +1 point at game end." />', x('btnDistrictMuseum'), tc, pal.btnDistrict),
+        string.format('<Button id="%s" text="💥  Armory: Sacrifice → Destroy" fontSize="12" textColor="%s" colors="%s" preferredHeight="30" flexibleHeight="0" onClick="onBtnDistrictArmory" active="false" tooltip="Sacrifice the Armory to destroy any district in any opponent\'s city." />', x('btnDistrictArmory'), tc, pal.btnDistrict),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnEnd" active="false" tooltip="End your turn. You must gather resources first. Return extra cards to deck if required.">⏭  End Turn</Button>', x('btnEnd'), fs, tc, pal.btnDanger, h),
     })
 end
 
@@ -1785,11 +1809,11 @@ function HUD.buildCardXml(prefix, theme)
         '<HorizontalLayout spacing="3" padding="6 4 3 3" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" preferredWidth="78" flexibleWidth="0">⚜  CITADELS</Text>',
         '<Text id="', x('txtHdrInfo'), '" fontSize="10" color="', pal.accent, '" alignment="MiddleLeft" flexibleWidth="1" resizeTextForBestFit="false">SETUP</Text>',
-        '<Button id="', x('btnUiOpen'), '" fontSize="10" color="white" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="24" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (layout and theme, only for you).">UI</Button>',
-        '<Button id="', x('btnHudCompact'), '" fontSize="12" color="white" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudCompact" tooltip="Compact view: hide settings, feedback and bot controls (only for you).">▾</Button>',
-        '<Button id="', x('btnHudFull'), '" fontSize="12" color="white" active="false" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudFull" tooltip="Full view: show every control again (only for you).">▴</Button>',
-        '<Button id="', x('btnHudMin'), '" fontSize="13" color="white" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudMin" tooltip="Collapse the panel to this title bar (only for you).">–</Button>',
-        '<Button id="', x('btnHudRestore'), '" fontSize="13" color="white" active="false" colors="', pal.btnPrimary, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudRestore" tooltip="Restore the panel (only for you).">+</Button>',
+        '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="24" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (layout and theme, only for you).">UI</Button>',
+        '<Button id="', x('btnHudCompact'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudCompact" tooltip="Compact view: hide settings, feedback and bot controls (only for you).">▾</Button>',
+        '<Button id="', x('btnHudFull'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" active="false" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudFull" tooltip="Full view: show every control again (only for you).">▴</Button>',
+        '<Button id="', x('btnHudMin'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudMin" tooltip="Collapse the panel to this title bar (only for you).">–</Button>',
+        '<Button id="', x('btnHudRestore'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" active="false" colors="', pal.btnPrimary, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudRestore" tooltip="Restore the panel (only for you).">+</Button>',
         '</HorizontalLayout></Panel>',
         '<Panel id="', x('mainBody'), '" rectAlignment="UpperCenter" offsetXY="0 -30" width="270" height="570" color="', pal.body, '">',
         '<VerticalLayout id="', x('mainRows'), '" childForceExpandHeight="false" spacing="3" padding="10 12 8 8" childAlignment="UpperCenter">',
@@ -1815,7 +1839,7 @@ function HUD.buildRibbonXml(prefix, theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
         '<!-- Top Command Ribbon (', theme, ') -->',
-        '<Panel id="', x('ribbonPanel'), '" height="52" anchorMin="0 1" anchorMax="1 1" pivot="0.5 1" offsetMin="80 -100" offsetMax="-260 -48" color="', pal.header, '">',
+        '<Panel id="', x('ribbonPanel'), '" height="52" anchorMin="0 1" anchorMax="1 1" pivot="0.5 1" offsetMin="170 -120" offsetMax="-300 -68" color="', pal.header, '">',
         '<HorizontalLayout spacing="6" padding="8 6 8 6" childForceExpandHeight="false" childForceExpandWidth="false">',
         '<Text fontSize="12" fontStyle="Bold" color="', pal.gold, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft">⚜ CITADELS</Text>',
         '<Text id="', x('txtPhase'), '" fontSize="11" color="', pal.phase, '" preferredWidth="110" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">Phase: SETUP</Text>',
@@ -1824,25 +1848,25 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Text id="', x('txtTurn'), '" fontSize="11" color="', pal.turn, '" preferredWidth="150" flexibleWidth="1" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">—</Text>',
         '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="88" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0" active="false">⏱ —</Text>',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" color="', pal.accent, '" preferredWidth="90" flexibleWidth="0" alignment="MiddleCenter">SETUP</Text>',
-        '<Button id="', x('btnStart'), '" fontSize="11" color="white" colors="', pal.btnPrimary, '" preferredWidth="110" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶ Start</Button>',
-        '<Button id="', x('btnReady'), '" fontSize="11" color="white" colors="', pal.btnSecondary, '" preferredWidth="120" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="✔ Ready" tooltip="Confirm your character selection."></Button>',
-        '<Button id="', x('btnGold'), '" fontSize="11" color="white" colors="', pal.btnGold, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold">Gold</Button>',
-        '<Button id="', x('btnDraw'), '" fontSize="11" color="white" colors="', pal.btnSecondary, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw cards">Draw</Button>',
-        '<Button id="', x('btnAbility'), '" fontSize="11" color="white" colors="', pal.btnAbility, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility" active="false" text="Ability" tooltip="Use ability" />',
-        '<Button id="', x('btnAbility2'), '" fontSize="11" color="white" colors="', pal.btnAbility, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility2" active="false" text="Ability 2" tooltip="Second ability" />',
-        '<Button id="', x('btnUniqueAbility'), '" fontSize="10" color="white" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUniqueAbility" active="false" text="Smithy" tooltip="Smithy" />',
-        '<Button id="', x('btnDistrictLab'), '" fontSize="10" color="white" colors="', pal.btnDistrict, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictLab" active="false" text="Lab" tooltip="Laboratory" />',
-        '<Button id="', x('btnDistrictMuseum'), '" fontSize="10" color="white" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictMuseum" active="false" text="Museum" tooltip="Museum" />',
-        '<Button id="', x('btnDistrictArmory'), '" fontSize="10" color="white" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictArmory" active="false" text="Armory" tooltip="Armory" />',
-        '<Button id="', x('btnEnd'), '" fontSize="11" color="white" colors="', pal.btnDanger, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn">End</Button>',
-        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" color="white" colors="', pal.btnMuted, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide scoreboard, bots, and tools (only for you).">More ▾</Button>',
-        '<Button id="', x('btnUiOpen'), '" fontSize="11" color="white" colors="', pal.btnMuted, '" preferredWidth="36" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
+        '<Button id="', x('btnStart'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredWidth="110" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶ Start</Button>',
+        '<Button id="', x('btnReady'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredWidth="120" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="✔ Ready" tooltip="Confirm your character selection."></Button>',
+        '<Button id="', x('btnGold'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnGold, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold">Gold</Button>',
+        '<Button id="', x('btnDraw'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw cards">Draw</Button>',
+        '<Button id="', x('btnAbility'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnAbility, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility" active="false" text="Ability" tooltip="Use ability" />',
+        '<Button id="', x('btnAbility2'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnAbility, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility2" active="false" text="Ability 2" tooltip="Second ability" />',
+        '<Button id="', x('btnUniqueAbility'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUniqueAbility" active="false" text="Smithy" tooltip="Smithy" />',
+        '<Button id="', x('btnDistrictLab'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictLab" active="false" text="Lab" tooltip="Laboratory" />',
+        '<Button id="', x('btnDistrictMuseum'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictMuseum" active="false" text="Museum" tooltip="Museum" />',
+        '<Button id="', x('btnDistrictArmory'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictArmory" active="false" text="Armory" tooltip="Armory" />',
+        '<Button id="', x('btnEnd'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn">End</Button>',
+        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide scoreboard, bots, and tools (only for you).">More ▾</Button>',
+        '<Button id="', x('btnUiOpen'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="36" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
-        '<Panel id="', x('ribbonTarget'), '" width="360" height="250" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="-40 -108" color="', pal.body, '">',
+        '<Panel id="', x('ribbonTarget'), '" width="360" height="250" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -128" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
         HUD.xmlTargeting(prefix, pal),
         '</VerticalLayout></Panel>',
-        '<Panel id="', x('ribbonDrawer'), '" width="420" height="520" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="80 -108" color="', pal.body, '">',
+        '<Panel id="', x('ribbonDrawer'), '" width="420" height="520" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="170 -128" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtMode'), '" fontSize="10" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Mode: —</Text>',
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
@@ -1857,15 +1881,15 @@ function HUD.buildPillXml(prefix, theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
         '<!-- Minimalist Pill + Contextual Dock (', theme, ') -->',
-        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="16 -48" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="88 -68" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<Panel id="', x('pillBar'), '" rectAlignment="UpperCenter" width="340" height="36" color="', pal.header, '" tooltip="Drag this pill to move it.">',
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
         '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="70" flexibleWidth="0" alignment="MiddleCenter" active="false">⏱ —</Text>',
-        '<Button id="', x('btnPillExpand'), '" fontSize="11" color="white" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnPillExpand" tooltip="Expand or collapse details (only for you).">▾</Button>',
-        '<Button id="', x('btnUiOpen'), '" fontSize="10" color="white" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
+        '<Button id="', x('btnPillExpand'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnPillExpand" tooltip="Expand or collapse details (only for you).">▾</Button>',
+        '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
-        '<Panel id="', x('pillDock'), '" rectAlignment="UpperCenter" offsetXY="0 -38" width="340" height="640" color="', pal.body, '">',
+        '<Panel id="', x('pillDock'), '" rectAlignment="UpperCenter" offsetXY="0 -38" width="340" height="130" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtPhase'), '" fontSize="11" color="', pal.phase, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Phase: SETUP</Text>',
         '<HorizontalLayout id="', x('hudRowRoundCrown'), '" spacing="4" preferredHeight="16" flexibleHeight="0">',
@@ -1892,23 +1916,23 @@ function HUD.buildPickerXml(prefix, theme)
     return table.concat({
         '<Panel id="', x('pnlUiPicker'), '" width="300" height="248" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 40" color="', pal.picker, '">',
         '<VerticalLayout spacing="6" padding="12 12 12 12" childAlignment="UpperCenter" childForceExpandHeight="false">',
-        '<HorizontalLayout spacing="4" preferredHeight="26" flexibleHeight="0">',
+        '<HorizontalLayout spacing="4" preferredHeight="26" flexibleHeight="0" childForceExpandWidth="false">',
         '<Text fontSize="14" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">Your UI</Text>',
-        '<Button id="', x('btnUiPickerClose'), '" fontSize="13" color="white" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnUiPickerClose" tooltip="Dismiss this picker (only for you).">✕</Button>',
+        '<Button id="', x('btnUiPickerClose'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Dismiss this picker (only for you).">✕</Button>',
         '</HorizontalLayout>',
         '<Text fontSize="10" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="28" flexibleHeight="0" resizeTextForBestFit="false">Pick a layout and theme. This only changes your view.</Text>',
         '<Text fontSize="10" fontStyle="Bold" color="', pal.accent, '" alignment="MiddleLeft" preferredHeight="16" flexibleHeight="0">Layout</Text>',
         '<HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">',
-        '<Button id="', x('btnUiLayoutCard'), '" fontSize="10" color="white" colors="', pal.btnPrimary, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutCard" tooltip="Floating Card: draggable right-side panel.">Card</Button>',
-        '<Button id="', x('btnUiLayoutRibbon'), '" fontSize="10" color="white" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutRibbon" tooltip="Top Command Ribbon: slim bar under the TTS toolbar.">Ribbon</Button>',
-        '<Button id="', x('btnUiLayoutPill'), '" fontSize="10" color="white" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutPill" tooltip="Minimalist Pill: compact status + contextual actions.">Pill</Button>',
+        '<Button id="', x('btnUiLayoutCard'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutCard" tooltip="Floating Card: draggable right-side panel.">Card</Button>',
+        '<Button id="', x('btnUiLayoutRibbon'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutRibbon" tooltip="Top Command Ribbon: slim bar under the TTS toolbar.">Ribbon</Button>',
+        '<Button id="', x('btnUiLayoutPill'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiLayoutPill" tooltip="Minimalist Pill: compact status + contextual actions.">Pill</Button>',
         '</HorizontalLayout>',
         '<Text fontSize="10" fontStyle="Bold" color="', pal.accent, '" alignment="MiddleLeft" preferredHeight="16" flexibleHeight="0">Theme</Text>',
         '<HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">',
-        '<Button id="', x('btnUiThemeMedieval'), '" fontSize="10" color="white" colors="', pal.btnGold, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeMedieval" tooltip="Medieval Thematic: dark oak, parchment, antique gold.">Medieval</Button>',
-        '<Button id="', x('btnUiThemeModern'), '" fontSize="10" color="white" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeModern" tooltip="Modern Dark: slate panels with crisp accents.">Modern Dark</Button>',
+        '<Button id="', x('btnUiThemeMedieval'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnGold, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeMedieval" tooltip="Medieval Thematic: dark oak, parchment, antique gold.">Medieval</Button>',
+        '<Button id="', x('btnUiThemeModern'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeModern" tooltip="Modern Dark: slate panels with crisp accents.">Modern Dark</Button>',
         '</HorizontalLayout>',
-        '<Button id="', x('btnUiPickerDone'), '" fontSize="12" color="white" colors="', pal.btnPrimary, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Close the picker and keep this layout.">Done</Button>',
+        '<Button id="', x('btnUiPickerDone'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Close the picker and keep this layout.">Done</Button>',
         '</VerticalLayout></Panel>',
     })
 end
@@ -2024,6 +2048,53 @@ function hudApply()
     HUD.setVis('md_pnlUiPicker', HUD.colorsWhere(function(c)
         return HUD.pickerOpen[c] and HUD.prefOf(c).theme == 'modern'
     end))
+    if HUD.refreshPillDock then HUD.refreshPillDock() end
+end
+
+function HUD.refreshPillDock()
+    local h = 16 + 16 + 3 + 16 + 3 + 22
+    local rows = {
+        { 'btnStart', 36 }, { 'btnReady', 36 }, { 'btnGold', 32 }, { 'btnDraw', 32 },
+        { 'btnAbility', 32 }, { 'btnAbility2', 32 }, { 'btnUniqueAbility', 30 },
+        { 'btnDistrictLab', 30 }, { 'btnDistrictMuseum', 30 }, { 'btnDistrictArmory', 30 },
+        { 'btnEnd', 32 },
+    }
+    for _, row in ipairs(rows) do
+        local fallback = (row[1] == 'btnStart') and 'true' or 'false'
+        local on = false
+        pcall(function()
+            local a = UI.getAttribute(row[1], 'active')
+            if a == nil or a == '' then a = fallback end
+            a = tostring(a):lower()
+            on = (a ~= 'false' and a ~= '0')
+        end)
+        if on then h = h + row[2] + 3 end
+    end
+    local targetingRank, targetingPlayer = false, false
+    pcall(function()
+        local a = tostring(UI.getAttribute('pnlTarget', 'active') or 'false'):lower()
+        targetingRank = (a ~= 'false' and a ~= '0' and a ~= '')
+    end)
+    pcall(function()
+        local a = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower()
+        targetingPlayer = (a ~= 'false' and a ~= '0' and a ~= '')
+    end)
+    if targetingRank then h = h + 179 end
+    if targetingPlayer then h = h + 233 end
+    local expanded = false
+    for _, c in ipairs(HUD.COLORS) do
+        if HUD.pillExpanded[c] and HUD.prefOf(c).layout == 'pill' then
+            expanded = true
+            break
+        end
+    end
+    if expanded then h = h + 283 end
+    if h < 110 then h = 110 end
+    if HUD.pillDockHeight ~= h then
+        HUD.pillDockHeight = h
+        pcall(function() UI.setAttribute('pl_pillDock', 'height', tostring(h)) end)
+        pcall(function() UI.setAttribute('plmd_pillDock', 'height', tostring(h)) end)
+    end
 end
 
 function hudRefreshPickerButtons()
@@ -2121,7 +2192,7 @@ function buildUI()
             local name = CHAR_NAME[g]
             local short = name:len()>9 and name:sub(1,8)..'' or name
             btns = btns .. string.format(
-                '<Button id="mBtn_%d_%d" fontSize="9" color="white" '..
+                '<Button id="mBtn_%d_%d" fontSize="9" textColor="#F5ECD7" '..
                 'colors="#333355|#5555AA|#222244|#333355" '..
                 'preferredHeight="26" onClick="onManualBtn">%s</Button>',
                 rank, col, short
@@ -2144,7 +2215,7 @@ function buildUI()
 
 <!-- SETUP HUB: Characters + Unique Districts in one left-side panel -->
 <Panel id="setupPanel"
-       width="360" height="720"
+       width="360" height="790"
        anchorMin="0 0.5" anchorMax="0 0.5"
        pivot="0 0.5"
        offsetXY="16 10"
@@ -2152,27 +2223,27 @@ function buildUI()
 
   <VerticalLayout spacing="4" padding="10 10 10 10" childAlignment="UpperCenter" childForceExpandHeight="false">
 
-    <HorizontalLayout spacing="4" preferredHeight="28" flexibleHeight="0">
+    <HorizontalLayout spacing="4" preferredHeight="28" flexibleHeight="0" childForceExpandWidth="false">
       <Text fontSize="15" fontStyle="Bold" color="#C8A45D"
             alignment="MiddleLeft" flexibleWidth="1">Setup Hub</Text>
-      <Button id="btnMinimizeSetup" fontSize="13" color="white"
+      <Button id="btnMinimizeSetup" fontSize="13" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
-              preferredWidth="28" preferredHeight="28" flexibleHeight="0"
+              preferredWidth="28" preferredHeight="28" flexibleWidth="0" flexibleHeight="0"
               onClick="onBtnMinimizeSetup" tooltip="Minimize / restore the Setup Hub">—</Button>
     </HorizontalLayout>
 
     <HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">
-      <Button id="btnSetupTabChars" fontSize="11" color="white"
+      <Button id="btnSetupTabChars" fontSize="11" textColor="#F5ECD7"
               colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
               preferredHeight="30" flexibleHeight="0" onClick="onBtnSetupTabChars"
               tooltip="Character cast, scenarios, and computer players.">Characters</Button>
-      <Button id="btnSetupTabUniques" fontSize="11" color="white"
+      <Button id="btnSetupTabUniques" fontSize="11" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
               preferredHeight="30" flexibleHeight="0" onClick="onBtnSetupTabUniques"
               tooltip="Unique district presets and custom toggles.">Unique Districts</Button>
     </HorizontalLayout>
 
-    <Panel id="paneCharacters" color="#00000000" preferredHeight="560" flexibleHeight="0">
+    <Panel id="paneCharacters" color="#00000000" preferredHeight="630" flexibleHeight="0">
     <VerticalLayout spacing="4" padding="0 0 0 0" childAlignment="UpperCenter" childForceExpandHeight="false">
 
     <Text fontSize="10" fontStyle="Bold" color="#E8C97A"
@@ -2191,58 +2262,58 @@ function buildUI()
     </HorizontalLayout>
 
     <HorizontalLayout spacing="4" preferredHeight="32" flexibleHeight="0">
-      <Button id="btnModeScenario" fontSize="11" color="white"
+      <Button id="btnModeScenario" fontSize="11" textColor="#F5ECD7"
               colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
               preferredHeight="32" flexibleHeight="0" onClick="onModeScenario"
                 tooltip="Choose from preset character combinations.">Scenario</Button>
-      <Button id="btnModeRandom" fontSize="11" color="white"
+      <Button id="btnModeRandom" fontSize="11" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
               preferredHeight="32" flexibleHeight="0" onClick="onModeRandom"
                 tooltip="Randomly select 8 characters each round.">Random</Button>
-      <Button id="btnModeManual" fontSize="11" color="white"
+      <Button id="btnModeManual" fontSize="11" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
               preferredHeight="32" flexibleHeight="0" onClick="onModeManual"
                 tooltip="Hand-pick each character for each rank slot.">Manual</Button>
     </HorizontalLayout>
 
-    <Panel id="paneScenario" color="#00000000" preferredHeight="300" flexibleHeight="0">
+    <Panel id="paneScenario" color="#00000000" preferredHeight="370" flexibleHeight="0">
       <VerticalLayout spacing="3" padding="0 0 0 0" childAlignment="UpperCenter" childForceExpandHeight="false">
 
         <Text fontSize="11" color="#E8C97A" alignment="MiddleCenter" preferredHeight="18" flexibleHeight="0">
           Select a scenario:
         </Text>
 
-        <Button id="btnScen0" fontSize="10" color="white"
+        <Button id="btnScen0" fontSize="10" textColor="#F5ECD7"
                 colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           First Game
         </Button>
-        <Button id="btnScen1" fontSize="10" color="white"
+        <Button id="btnScen1" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Ambitious Aristocrats
         </Button>
-        <Button id="btnScen2" fontSize="10" color="white"
+        <Button id="btnScen2" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Cunning Agents
         </Button>
-        <Button id="btnScen3" fontSize="10" color="white"
+        <Button id="btnScen3" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Devious Dignitaries
         </Button>
-        <Button id="btnScen4" fontSize="10" color="white"
+        <Button id="btnScen4" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Illustrious Emissaries
         </Button>
-        <Button id="btnScen5" fontSize="10" color="white"
+        <Button id="btnScen5" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Tenacious Delegates
         </Button>
-        <Button id="btnScen6" fontSize="10" color="white"
+        <Button id="btnScen6" fontSize="10" textColor="#F5ECD7"
                 colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
                 preferredHeight="26" flexibleHeight="0" onClick="onScenBtn">
           Vicious Nobles
@@ -2255,7 +2326,7 @@ function buildUI()
         </Text>
 
         <Text id="txtScenCast" fontSize="10" color="#9BE7B0"
-              alignment="MiddleLeft" preferredHeight="88" flexibleHeight="0"
+              alignment="MiddleLeft" preferredHeight="140" flexibleHeight="0"
               resizeTextForBestFit="false">
         </Text>
 
@@ -2312,15 +2383,15 @@ function buildUI()
     <VerticalLayout spacing="4" padding="0 0 0 0" childAlignment="UpperCenter" childForceExpandHeight="false">
 
     <HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">
-      <Button id="btnUqScenario" fontSize="10" color="white"
+      <Button id="btnUqScenario" fontSize="10" textColor="#F5ECD7"
               colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
               preferredHeight="30" flexibleHeight="0" onClick="onUqModeScenario"
                 tooltip="Use the recommended unique districts for the chosen scenario.">Scenario</Button>
-      <Button id="btnUqCustom" fontSize="10" color="white"
+      <Button id="btnUqCustom" fontSize="10" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
               preferredHeight="30" flexibleHeight="0" onClick="onUqModeCustom"
                 tooltip="Manually pick which unique districts to include.">Custom</Button>
-      <Button id="btnUqAll" fontSize="10" color="white"
+      <Button id="btnUqAll" fontSize="10" textColor="#F5ECD7"
               colors="#6B1010|#AA2222|#500000|#6B1010"
               preferredHeight="30" flexibleHeight="0" onClick="onUqModeAll"
                 tooltip="Include all 30 unique districts. Warning: some may not be balanced together.">All 30 ⚠</Button>
@@ -2418,7 +2489,7 @@ function buildUI()
     </VerticalLayout>
     </Panel>
 
-    <Button id="btnStartHub" fontSize="13" color="white"
+    <Button id="btnStartHub" fontSize="13" textColor="#F5ECD7"
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredHeight="34" flexibleHeight="0" onClick="onBtnStart"
             tooltip="Begin the game with the current setup options.">
@@ -2438,7 +2509,7 @@ function buildUI()
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Setup Hub</Text>
-    <Button id="btnRestoreSetup" fontSize="14" color="white"
+    <Button id="btnRestoreSetup" fontSize="14" textColor="#F5ECD7"
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredWidth="44" preferredHeight="36" flexibleHeight="0"
             onClick="onBtnMinimizeSetup" tooltip="Restore the Setup Hub">▲</Button>
@@ -2454,7 +2525,7 @@ function buildUI()
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Unique Districts</Text>
-    <Button id="btnRestoreUq" fontSize="14" color="white"
+    <Button id="btnRestoreUq" fontSize="14" textColor="#F5ECD7"
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredWidth="44" preferredHeight="36" flexibleHeight="0"
             onClick="onBtnMinimizeUq" tooltip="Restore Unique Districts">▲</Button>
@@ -2473,12 +2544,12 @@ function buildUI()
     <HorizontalLayout spacing="4" preferredHeight="32">
       <Text fontSize="17" fontStyle="Bold" color="#FFD700"
             alignment="MiddleLeft" flexibleWidth="1">🏆  FINAL SCORES</Text>
-      <Button id="btnScoreReset" fontSize="11" color="white"
+      <Button id="btnScoreReset" fontSize="11" textColor="#F5ECD7"
               colors="#6B4F1B|#AE8C27|#5A4014|#6B4F1B"
               preferredWidth="132" preferredHeight="32"
               onClick="onBtnResetGame"
               tooltip="Host only: soft reset to Workshop-load homes — empties stash bag (unused cast), unmerges uniques, reseats objects to onLoad positions, clears hands/gold. Not a Save Game / Workshop reload.">↺ Reset Table</Button>
-      <Button id="btnCloseScore" fontSize="13" color="white"
+      <Button id="btnCloseScore" fontSize="13" textColor="#F5ECD7"
               colors="#4A4A4A|#777777|#2A2A2A|#4A4A4A"
               preferredWidth="32" preferredHeight="32"
               onClick="onBtnCloseScore" tooltip="Close scoreboard">✕</Button>
@@ -2493,12 +2564,12 @@ function buildUI()
           alignment="UpperLeft" resizeTextForBestFit="false"
           horizontalOverflow="Wrap" preferredHeight="400">—</Text>
 
-    <Button id="btnReloadWorkshop" fontSize="12" color="white"
+    <Button id="btnReloadWorkshop" fontSize="12" textColor="#F5ECD7"
             colors="#1A5276|#2E86C1|#154360|#1A5276"
             preferredHeight="40" onClick="onBtnReloadWorkshop"
             tooltip="Host only: shows how to reload this mod fresh from the Steam Workshop (recommended for a clean new game).">↻  Reload Workshop Mod</Button>
 
-    <Button id="btnCloseScore2" fontSize="12" color="white"
+    <Button id="btnCloseScore2" fontSize="12" textColor="#F5ECD7"
             colors="#922B21|#E74C3C|#641E16|#922B21"
             preferredHeight="36" onClick="onBtnCloseScore"
             tooltip="Close the scoreboard">✕  Close Scoreboard</Button>
@@ -2522,11 +2593,11 @@ function buildUI()
     <Text id="txtSelConfirm" fontSize="12" color="#DDDDDD"
           alignment="MiddleCenter" horizontalOverflow="Wrap" preferredHeight="40">—</Text>
     <HorizontalLayout spacing="10" preferredHeight="40">
-      <Button id="btnSelConfirmYes" fontSize="13" color="white"
+      <Button id="btnSelConfirmYes" fontSize="13" textColor="#F5ECD7"
               colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
               preferredHeight="40" onClick="onSelConfirmYes"
               tooltip="Lock in this character card as your choice (same as the side-panel confirm button).">✔  Yes, choose it</Button>
-      <Button id="btnSelConfirmNo" fontSize="13" color="white"
+      <Button id="btnSelConfirmNo" fontSize="13" textColor="#F5ECD7"
               colors="#922B21|#E74C3C|#641E16|#922B21"
               preferredHeight="40" onClick="onSelConfirmNo"
               tooltip="Keep deciding. Drop another character card into your hand or area, or use the side-panel button later.">✖  No, not yet</Button>
@@ -11485,7 +11556,7 @@ end
 -- drops back to the floor afterwards. Rows are read from their current
 -- preferredHeight so txtGold / pnlTargetPlayer, which resize themselves, are
 -- measured correctly. Keep the fallbacks in sync with buildUI().
-HUD_BODY_MIN = 570
+HUD_BODY_MIN = 220
 HUD_BODY_ROWS = {
     { 'txtPhase', 18 }, { 'hudRowRoundCrown', 16 }, { 'txtMode', 16 },
     { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 43 },
@@ -11527,6 +11598,7 @@ function hudRefreshBodyHeight()
         pcall(function() UI.setAttribute('mainBody', 'height', tostring(total)) end)
         pcall(function() UI.setAttribute('md_mainBody', 'height', tostring(total)) end)
         if hudApply then pcall(hudApply) end
+        if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
     end
 end
 
