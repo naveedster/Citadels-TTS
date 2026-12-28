@@ -275,3 +275,6 @@
   proxy table. Buttons set `textColor`. Ribbon sits below the TTS 2.0 toolbar. Pill
   dock height is computed from visible actions/details/targeting. Setup Hub cast
   list, icon buttons, Auto End label, and Floating Card min height were tightened.
+- **Follow-up playtest:** `onBtnReady` returns when `G.selectionOrder[G.selectionStep]`
+  is nil after the last character pick. Ribbon rank targeting height wraps the 3
+  button rows and Cancel.

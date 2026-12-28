@@ -1718,7 +1718,7 @@ function HUD.xmlTargeting(prefix, pal)
         )
     end
     return table.concat({
-        '<Panel id="', x('pnlTarget'), '" color="#00000055" active="false" preferredHeight="176" flexibleHeight="0">',
+        '<Panel id="', x('pnlTarget'), '" color="#00000055" active="false" preferredHeight="142" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtTargetPrompt'), '" fontSize="11" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Choose a rank:</Text>',
         '<GridLayout cellSize="72 30" spacing="3" childAlignment="MiddleCenter">',
@@ -1862,7 +1862,7 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide scoreboard, bots, and tools (only for you).">More ▾</Button>',
         '<Button id="', x('btnUiOpen'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="36" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
-        '<Panel id="', x('ribbonTarget'), '" width="360" height="250" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -128" color="', pal.body, '">',
+        '<Panel id="', x('ribbonTarget'), '" width="360" height="156" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -128" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
         HUD.xmlTargeting(prefix, pal),
         '</VerticalLayout></Panel>',
@@ -2031,6 +2031,13 @@ function hudApply()
                     or tostring(UI.getAttribute('pnlTargetPlayer', 'active') or ''):lower() ~= 'false'
             end)
             HUD.setVis(HUD.xid(variant.prefix, 'ribbonTarget'), targeting and shown or {})
+            local playerTargeting = false
+            pcall(function()
+                playerTargeting = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower() ~= 'false'
+            end)
+            pcall(function()
+                UI.setAttribute(HUD.xid(variant.prefix, 'ribbonTarget'), 'height', playerTargeting and '250' or '156')
+            end)
             HUD.setVis(HUD.xid(variant.prefix, 'ribbonDrawer'), HUD.colorsWhere(function(c)
                 local p = HUD.prefOf(c)
                 return p.layout == 'ribbon' and p.theme == variant.theme and HUD.ribbonDrawer[c]
@@ -2079,7 +2086,7 @@ function HUD.refreshPillDock()
         local a = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower()
         targetingPlayer = (a ~= 'false' and a ~= '0' and a ~= '')
     end)
-    if targetingRank then h = h + 179 end
+    if targetingRank then h = h + 145 end
     if targetingPlayer then h = h + 233 end
     local expanded = false
     for _, c in ipairs(HUD.COLORS) do
@@ -4490,6 +4497,7 @@ function onBtnReady(player)
     end
 
     local expected = G.selectionOrder[G.selectionStep]
+    if not expected then return end
     if player.color ~= expected then
         logTo(player.color, 'Not your turn to choose! Waiting for '..expected..'.')
         return
@@ -11564,7 +11572,7 @@ HUD_BODY_ROWS = {
     { 'txtTurnTimer', 20 }, { 'hudSec2', 64 }, { 'txtGold', 20 },
     { 'btnAbility', 32 }, { 'btnAbility2', 32 }, { 'btnUniqueAbility', 30 },
     { 'btnDistrictLab', 30 }, { 'btnDistrictMuseum', 30 }, { 'btnDistrictArmory', 30 },
-    { 'pnlTarget', 176 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 40 },
+    { 'pnlTarget', 142 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 40 },
 }
 HUD_BODY_SPACING, HUD_BODY_PADDING = 3, 8 + 8 + 4   -- spacing, top+bottom+slack
 
