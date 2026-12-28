@@ -1807,11 +1807,12 @@ function buildUI()
   </VerticalLayout>
 </Panel>
 
-<!-- MINIMIZED TAB: Character Setup — bottom-left corner, hidden by default -->
+<!-- MINIMIZED TAB: Character Setup — bottom-left corner, hidden by default.
+     x starts at 70 so the tabs clear TTS 2.0's bottom-left chat bubble (~0-60 px). -->
 <Panel id="pnlSetupTab"
        anchorMin="0 0" anchorMax="0 0"
        pivot="0 0"
-       offsetMin="10 10" offsetMax="230 54"
+       offsetMin="70 10" offsetMax="290 54"
        color="#0d0d1fEE" active="false">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft">
     <Text fontSize="13" fontStyle="Bold" color="#FFD700"
@@ -1827,7 +1828,7 @@ function buildUI()
 <Panel id="pnlUqTab"
        anchorMin="0 0" anchorMax="0 0"
        pivot="0 0"
-       offsetMin="10 62" offsetMax="230 106"
+       offsetMin="70 62" offsetMax="290 106"
        color="#0d0d1fEE" active="false">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft">
     <Text fontSize="13" fontStyle="Bold" color="#FFD700"
@@ -1912,161 +1913,212 @@ function buildUI()
   </VerticalLayout>
 </Panel>
 
-<!-- MAIN GAME PANEL
-     Anchored to the TOP-right edge (not vertically centred) so it stays clear
-     of the native TTS 2.0 HUD, which reserves two bands on the right edge in
-     1080p reference units (TTS scales screen-space XML by screenHeight/1080):
-       * top    ~0-116 px  : player nameplate + "Find Players" row
-       * bottom ~0-306 px  : object hover controls (Flip / Rotate / Context
-                             Menu / Inspect) + the corner notes icon
-     The usable band is therefore y=130..750 from the top -> 620 px tall
-     (~14 px clearance above, ~23 px below). Keep the bottom edge above 750
-     if you grow this panel. -->
+<!-- MAIN GAME PANEL (HUD)
+     Layout rules, in 1080p reference units (TTS scales screen-space XML by
+     screenHeight/1080, so these hold at 1440p too). The native TTS 2.0 HUD
+     reserves two bands on the right edge:
+       * top    y = 0..~430  : player nameplate list (8 connected players)
+       * bottom y = ~774..1080 : object hover controls (Flip / Rotate /
+                               Context Menu / Inspect) + corner notes icon
+     Default placement is therefore the free band y = 435..760 (325 px).
+
+     Structure:
+       mainPanel   transparent, draggable container (never setAttribute its
+                   size/position from Lua: that would snap a dragged panel back)
+         mainHeader  30 px title bar = drag handle + per-player toggles
+         mainScroll  VerticalScrollView body; mainBody is content-size-fitted
+                     so it scrolls exactly as far as the active controls need
+     Per-player collapse / compact state lives in HUD (Lua) and is applied with
+     the `visibility` attribute, so one player's choice never affects another. -->
 <Panel id="mainPanel"
-       width="260" height="620"
-       anchorMin="1 1" anchorMax="1 1"
-       pivot="1 1"
-       offsetMin="-270 -750" offsetMax="-10 -130"
-       color="#111122EE">
+       width="270" height="325"
+       rectAlignment="UpperRight" offsetXY="-10 -435"
+       color="#00000000" raycastTarget="false"
+       allowDragging="true" restrictDraggingToParentBounds="true"
+       returnToOriginalPositionWhenReleased="false">
 
-  <VerticalLayout spacing="6" padding="12 12 12 12" childAlignment="UpperCenter">
+  <!-- Title bar (drag handle) -->
+  <Panel id="mainHeader" rectAlignment="UpperCenter" height="30" color="#0a0a1aF5"
+         tooltip="Drag this bar to move the Citadels panel.">
+    <HorizontalLayout spacing="3" padding="8 4 3 3" childForceExpandWidth="false">
+      <Text fontSize="11" fontStyle="Bold" color="#FFD700" alignment="MiddleLeft"
+            preferredWidth="82" flexibleWidth="0">⚜  CITADELS</Text>
+      <Text id="txtHdrInfo" fontSize="10" color="#AADDFF" alignment="MiddleLeft"
+            flexibleWidth="1" resizeTextForBestFit="false">SETUP</Text>
+      <Button id="btnHudCompact" fontSize="12" color="white"
+              colors="#2A2A44|#4A4A77|#1A1A33|#2A2A44"
+              preferredWidth="24" preferredHeight="24" flexibleWidth="0"
+              onClick="onBtnHudCompact"
+              tooltip="Compact view: hide settings, feedback and bot controls (only for you).">▾</Button>
+      <Button id="btnHudFull" fontSize="12" color="white" active="false"
+              colors="#2A2A44|#4A4A77|#1A1A33|#2A2A44"
+              preferredWidth="24" preferredHeight="24" flexibleWidth="0"
+              onClick="onBtnHudFull"
+              tooltip="Full view: show every control again (only for you).">▴</Button>
+      <Button id="btnHudMin" fontSize="13" color="white"
+              colors="#2A2A44|#4A4A77|#1A1A33|#2A2A44"
+              preferredWidth="24" preferredHeight="24" flexibleWidth="0"
+              onClick="onBtnHudMin"
+              tooltip="Collapse the panel to this title bar (only for you).">–</Button>
+      <Button id="btnHudRestore" fontSize="13" color="white" active="false"
+              colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
+              preferredWidth="24" preferredHeight="24" flexibleWidth="0"
+              onClick="onBtnHudRestore"
+              tooltip="Restore the panel (only for you).">+</Button>
+    </HorizontalLayout>
+  </Panel>
 
-    <Text fontSize="17" fontStyle="Bold" color="#FFD700"
-          alignment="MiddleCenter" preferredHeight="32">⚜  CITADELS  ⚜</Text>
+  <!-- Scrollable body -->
+  <VerticalScrollView id="mainScroll" rectAlignment="LowerCenter" height="295"
+         color="#111122EE"
+         scrollSensitivity="25" verticalScrollbarVisibility="AutoHide"
+         scrollbarBackgroundColor="#FFFFFF10"
+         scrollbarColors="#9999AA99|#BBBBCCCC|#DDDDEEEE|#55556666"
+         verticalScrollbarWidth="8">
+    <VerticalLayout id="mainBody" contentSizeFitter="vertical"
+                    childForceExpandHeight="false"
+                    spacing="5" padding="10 16 8 10" childAlignment="UpperCenter">
 
-    <Text id="txtPhase" fontSize="13" color="#AADDFF"
-          alignment="MiddleCenter" preferredHeight="24">Phase: SETUP</Text>
+    <Text id="txtPhase" fontSize="12" color="#AADDFF"
+          alignment="MiddleCenter" preferredHeight="20">Phase: SETUP</Text>
 
-    <Text id="txtRound" fontSize="12" color="#AAAAAA"
-          alignment="MiddleCenter" preferredHeight="22">Round: —</Text>
+    <HorizontalLayout spacing="4" preferredHeight="18">
+      <Text id="txtRound" fontSize="11" color="#AAAAAA"
+            alignment="MiddleCenter">Round: —</Text>
+      <Text id="txtCrown" fontSize="11" color="#FFD88A"
+            alignment="MiddleCenter">Crown: —</Text>
+    </HorizontalLayout>
 
-    <Text id="txtCrown" fontSize="12" color="#FFD88A"
-          alignment="MiddleCenter" preferredHeight="22">Crown: —</Text>
-
-    <Text id="txtMode" fontSize="11" color="#88CCFF"
-          alignment="MiddleCenter" preferredHeight="22">Mode: —</Text>
+    <Text id="txtMode" fontSize="10" color="#88CCFF"
+          alignment="MiddleCenter" preferredHeight="18">Mode: —</Text>
 
     <Text id="txtTurn" fontSize="12" color="#88FF88"
-          alignment="MiddleCenter" preferredHeight="40">—</Text>
+          alignment="MiddleCenter" preferredHeight="36">—</Text>
 
     <Button id="btnStart" fontSize="13" color="white"
             colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
-            preferredHeight="42" onClick="onBtnStart"
+            preferredHeight="40" onClick="onBtnStart"
                 tooltip="Begin the game with the current setup options.">
       ▶  Start Game
     </Button>
 
-    <!-- Debug mode toggle — console is visible to all players, use only for testing! -->
-    <HorizontalLayout spacing="6" preferredHeight="22">
-      <Toggle id="togDebug" fontSize="9" color="#FF8888"
-              onValueChanged="onDebugToggle"
-              tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices."
-              >🔧 Debug Logging (test only — spoils secrets!)</Toggle>
-    </HorizontalLayout>
+    <!-- Secondary chrome #1 (hidden in compact view): debug + feedback -->
+    <VerticalLayout id="hudSec1" spacing="4" childForceExpandHeight="false">
+      <!-- Debug mode toggle — console is visible to all players, use only for testing! -->
+      <HorizontalLayout spacing="6" preferredHeight="20">
+        <Toggle id="togDebug" fontSize="9" color="#FF8888"
+                onValueChanged="onDebugToggle"
+                tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices."
+                >🔧 Debug Logging (test only — spoils secrets!)</Toggle>
+      </HorizontalLayout>
 
-    <!-- Label + buttons share one row to keep the panel inside its 620 px band -->
-    <HorizontalLayout spacing="4" preferredHeight="22" childForceExpandWidth="false">
-      <Text fontSize="10" color="#FFBB88" preferredWidth="64" flexibleWidth="0"
-            alignment="MiddleLeft"
-            tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>
-      <Button id="btnBugReport" fontSize="9" color="#FF8888"
-              colors="#4A1A00|#993300|#2A0F00|#4A1A00"
-              preferredHeight="22" flexibleWidth="1" onClick="onBtnBugReport"
-              tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">
-        🐛  Bug
-      </Button>
-      <Button id="btnFeatureIdea" fontSize="9" color="#AADDFF"
-              colors="#1A334A|#336699|#0F2233|#1A334A"
-              preferredHeight="22" flexibleWidth="1" onClick="onBtnFeatureIdea"
-              tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">
-        💡  Feature
-      </Button>
-    </HorizontalLayout>
+      <HorizontalLayout spacing="4" preferredHeight="22" childForceExpandWidth="false">
+        <Text fontSize="10" color="#FFBB88" preferredWidth="64" flexibleWidth="0"
+              alignment="MiddleLeft"
+              tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>
+        <Button id="btnBugReport" fontSize="9" color="#FF8888"
+                colors="#4A1A00|#993300|#2A0F00|#4A1A00"
+                preferredHeight="22" flexibleWidth="1" onClick="onBtnBugReport"
+                tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">
+          🐛  Bug
+        </Button>
+        <Button id="btnFeatureIdea" fontSize="9" color="#AADDFF"
+                colors="#1A334A|#336699|#0F2233|#1A334A"
+                preferredHeight="22" flexibleWidth="1" onClick="onBtnFeatureIdea"
+                tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">
+          💡  Feature
+        </Button>
+      </HorizontalLayout>
+    </VerticalLayout>
 
     <Button id="btnReady" fontSize="13" color="white"
             colors="#1A5276|#2E86C1|#154360|#1A5276"
-            preferredHeight="42" onClick="onBtnReady" active="false"
+            preferredHeight="40" onClick="onBtnReady" active="false"
             text="✔  I've Chosen My Character"
                 tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm.">
     </Button>
 
     <Button id="btnGold" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="42" onClick="onBtnGold" active="false"
+            preferredHeight="38" onClick="onBtnGold" active="false"
                 tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">
       💰  Take 2 Gold
     </Button>
 
     <Button id="btnDraw" fontSize="13" color="white"
             colors="#6E2F8A|#9B59B6|#4A235A|#6E2F8A"
-            preferredHeight="42" onClick="onBtnDraw" active="false"
+            preferredHeight="38" onClick="onBtnDraw" active="false"
                 tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">
       🃏  Draw 2 Cards
     </Button>
 
     <Button id="btnEnd" fontSize="13" color="white"
             colors="#922B21|#E74C3C|#641E16|#922B21"
-            preferredHeight="42" onClick="onBtnEnd" active="false"
+            preferredHeight="38" onClick="onBtnEnd" active="false"
                 tooltip="End your turn. You must gather resources first. Return extra cards to deck if required.">
       ⏭  End Turn
     </Button>
 
-    <HorizontalLayout spacing="6" preferredHeight="22">
-      <Toggle id="togAutoEnd" fontSize="10" color="#A8FFB0"
-              onValueChanged="onAutoEndToggle"
-              tooltip="Automatically end the current human player's turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">✅ Auto End When Done</Toggle>
-    </HorizontalLayout>
-
-    <HorizontalLayout spacing="6" preferredHeight="22">
-      <Toggle id="togTurnTimer" fontSize="10" color="#FFCC88"
-              onValueChanged="onTurnTimerToggle"
-              tooltip="When enabled, humans get a countdown on character selection and on their turn. If time runs out the script auto-picks / auto-ends for them.">⏱ Turn Timer</Toggle>
-    </HorizontalLayout>
-    <HorizontalLayout spacing="4" preferredHeight="24">
-      <Button id="btnTimer30" fontSize="10" color="white" preferredHeight="24"
-              colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_30"
-              tooltip="Set turn timer to 30 seconds">30s</Button>
-      <Button id="btnTimer60" fontSize="10" color="white" preferredHeight="24"
-              colors="#446644|#66AA66|#335533|#446644" onClick="onBtnTimerDur_60"
-              tooltip="Set turn timer to 60 seconds">60s</Button>
-      <Button id="btnTimer90" fontSize="10" color="white" preferredHeight="24"
-              colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_90"
-              tooltip="Set turn timer to 90 seconds">90s</Button>
-      <Button id="btnTimer120" fontSize="10" color="white" preferredHeight="24"
-              colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_120"
-              tooltip="Set turn timer to 2 minutes">2m</Button>
-    </HorizontalLayout>
     <Text id="txtTurnTimer" fontSize="12" color="#FFCC66"
-          alignment="MiddleCenter" preferredHeight="24" active="false">⏱ —</Text>
+          alignment="MiddleCenter" preferredHeight="22" active="false">⏱ —</Text>
+
+    <!-- Secondary chrome #2 (hidden in compact view): auto-end + timer settings -->
+    <VerticalLayout id="hudSec2" spacing="4" childForceExpandHeight="false">
+      <HorizontalLayout spacing="6" preferredHeight="20">
+        <Toggle id="togAutoEnd" fontSize="10" color="#A8FFB0"
+                onValueChanged="onAutoEndToggle"
+                tooltip="Automatically end the current human player's turn after gathering when no legal actions, builds, character abilities, or district abilities remain.">✅ Auto End When Done</Toggle>
+      </HorizontalLayout>
+
+      <HorizontalLayout spacing="6" preferredHeight="20">
+        <Toggle id="togTurnTimer" fontSize="10" color="#FFCC88"
+                onValueChanged="onTurnTimerToggle"
+                tooltip="When enabled, humans get a countdown on character selection and on their turn. If time runs out the script auto-picks / auto-ends for them.">⏱ Turn Timer</Toggle>
+      </HorizontalLayout>
+      <HorizontalLayout spacing="4" preferredHeight="22">
+        <Button id="btnTimer30" fontSize="10" color="white" preferredHeight="22"
+                colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_30"
+                tooltip="Set turn timer to 30 seconds">30s</Button>
+        <Button id="btnTimer60" fontSize="10" color="white" preferredHeight="22"
+                colors="#446644|#66AA66|#335533|#446644" onClick="onBtnTimerDur_60"
+                tooltip="Set turn timer to 60 seconds">60s</Button>
+        <Button id="btnTimer90" fontSize="10" color="white" preferredHeight="22"
+                colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_90"
+                tooltip="Set turn timer to 90 seconds">90s</Button>
+        <Button id="btnTimer120" fontSize="10" color="white" preferredHeight="22"
+                colors="#444466|#6666AA|#333355|#444466" onClick="onBtnTimerDur_120"
+                tooltip="Set turn timer to 2 minutes">2m</Button>
+      </HorizontalLayout>
+    </VerticalLayout>
 
     <Text id="txtGold" fontSize="10" color="#FFD700"
-          alignment="MiddleCenter" preferredHeight="130">Gold: —</Text>
+          alignment="MiddleCenter" preferredHeight="108">Gold: —</Text>
 
     <Button id="btnAbility" text="✨  Use Ability" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="42" onClick="onBtnAbility" active="false"
+            preferredHeight="38" onClick="onBtnAbility" active="false"
                 tooltip="Use your character's special ability. Each ability can only be used once per turn." />
 
     <Button id="btnAbility2" text="✨  Ability 2" fontSize="12" color="white"
             colors="#7A5C00|#C49A00|#5C4500|#7A5C00"
-            preferredHeight="42" onClick="onBtnAbility2" active="false"
+            preferredHeight="38" onClick="onBtnAbility2" active="false"
                 tooltip="Use your character's second ability option." />
 
     <Button id="btnUniqueAbility" text="🔨  Smithy: Pay 2g → Draw 3" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="36" onClick="onBtnUniqueAbility" active="false"
+            preferredHeight="34" onClick="onBtnUniqueAbility" active="false"
                 tooltip="Pay 2 gold to draw 3 district cards." />
     <Button id="btnDistrictLab" text="🧪  Lab: Discard card → +2g" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="36" onClick="onBtnDistrictLab" active="false"
+            preferredHeight="34" onClick="onBtnDistrictLab" active="false"
                 tooltip="Once per turn: drag a district card face-down onto the deck, then click to confirm and gain 2 gold." />
     <Button id="btnDistrictMuseum" text="🏛  Museum: Tuck card (+1pt)" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="36" onClick="onBtnDistrictMuseum" active="false"
+            preferredHeight="34" onClick="onBtnDistrictMuseum" active="false"
                 tooltip="Once per turn: tuck a card from your hand under the Museum for +1 point at game end." />
     <Button id="btnDistrictArmory" text="💥  Armory: Sacrifice → Destroy" fontSize="12" color="white"
             colors="#004466|#0077AA|#003355|#004466"
-            preferredHeight="36" onClick="onBtnDistrictArmory" active="false"
+            preferredHeight="34" onClick="onBtnDistrictArmory" active="false"
                 tooltip="Sacrifice the Armory to destroy any district in any opponent's city." />
 
     <!-- Rank Targeting Panel (shown during ability targeting) -->
@@ -2137,35 +2189,38 @@ function buildUI()
     </Panel>
 
     <Text id="txtStatus" fontSize="11" color="#CCCCCC"
-          alignment="MiddleCenter" preferredHeight="52">
+          alignment="MiddleCenter" preferredHeight="44">
       Configure cast on the left, then press Start Game.
     </Text>
 
-    <!-- In-game bot management -->
-    <Button id="btnBotsToggle" fontSize="11" color="white"
-            colors="#1A3A4A|#2E6680|#0F2233|#1A3A4A"
-            preferredHeight="30" onClick="onBtnBotsToggle" active="false"
-            tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>
+    <!-- Secondary chrome #3 (hidden in compact view): in-game bot management -->
+    <VerticalLayout id="hudSec3" spacing="4" childForceExpandHeight="false">
+      <Button id="btnBotsToggle" fontSize="11" color="white"
+              colors="#1A3A4A|#2E6680|#0F2233|#1A3A4A"
+              preferredHeight="28" onClick="onBtnBotsToggle" active="false"
+              tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>
 
-    <Panel id="pnlBotsGame" color="#0d1a2aCC" active="false" preferredHeight="90">
-      <VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter">
-        <Text fontSize="9" color="#88CCFF" alignment="MiddleCenter" preferredHeight="16">Toggle computer players:</Text>
-        <HorizontalLayout spacing="3" preferredHeight="22">
-          <Toggle id="togBotG_Red"    fontSize="9" color="#FF6666" preferredHeight="22" onValueChanged="onBotToggleGame">Red</Toggle>
-          <Toggle id="togBotG_Green"  fontSize="9" color="#66FF66" preferredHeight="22" onValueChanged="onBotToggleGame">Green</Toggle>
-          <Toggle id="togBotG_Blue"   fontSize="9" color="#6699FF" preferredHeight="22" onValueChanged="onBotToggleGame">Blue</Toggle>
-          <Toggle id="togBotG_White"  fontSize="9" color="white"   preferredHeight="22" onValueChanged="onBotToggleGame">White</Toggle>
-        </HorizontalLayout>
-        <HorizontalLayout spacing="3" preferredHeight="22">
-          <Toggle id="togBotG_Pink"   fontSize="9" color="#FF88CC" preferredHeight="22" onValueChanged="onBotToggleGame">Pink</Toggle>
-          <Toggle id="togBotG_Yellow" fontSize="9" color="#FFEE44" preferredHeight="22" onValueChanged="onBotToggleGame">Yellow</Toggle>
-          <Toggle id="togBotG_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" onValueChanged="onBotToggleGame">Orange</Toggle>
-          <Toggle id="togBotG_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" onValueChanged="onBotToggleGame">Purple</Toggle>
-        </HorizontalLayout>
-      </VerticalLayout>
-    </Panel>
+      <Panel id="pnlBotsGame" color="#0d1a2aCC" active="false" preferredHeight="90">
+        <VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter">
+          <Text fontSize="9" color="#88CCFF" alignment="MiddleCenter" preferredHeight="16">Toggle computer players:</Text>
+          <HorizontalLayout spacing="3" preferredHeight="22">
+            <Toggle id="togBotG_Red"    fontSize="9" color="#FF6666" preferredHeight="22" onValueChanged="onBotToggleGame">Red</Toggle>
+            <Toggle id="togBotG_Green"  fontSize="9" color="#66FF66" preferredHeight="22" onValueChanged="onBotToggleGame">Green</Toggle>
+            <Toggle id="togBotG_Blue"   fontSize="9" color="#6699FF" preferredHeight="22" onValueChanged="onBotToggleGame">Blue</Toggle>
+            <Toggle id="togBotG_White"  fontSize="9" color="white"   preferredHeight="22" onValueChanged="onBotToggleGame">White</Toggle>
+          </HorizontalLayout>
+          <HorizontalLayout spacing="3" preferredHeight="22">
+            <Toggle id="togBotG_Pink"   fontSize="9" color="#FF88CC" preferredHeight="22" onValueChanged="onBotToggleGame">Pink</Toggle>
+            <Toggle id="togBotG_Yellow" fontSize="9" color="#FFEE44" preferredHeight="22" onValueChanged="onBotToggleGame">Yellow</Toggle>
+            <Toggle id="togBotG_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" onValueChanged="onBotToggleGame">Orange</Toggle>
+            <Toggle id="togBotG_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" onValueChanged="onBotToggleGame">Purple</Toggle>
+          </HorizontalLayout>
+        </VerticalLayout>
+      </Panel>
+    </VerticalLayout>
 
-  </VerticalLayout>
+    </VerticalLayout>
+  </VerticalScrollView>
 </Panel>
 ]], rankRows))
 
@@ -2178,7 +2233,10 @@ end
 -- ============================================================
 --  UI HELPERS
 -- ============================================================
-local function setPhaseUI(t) UI.setValue('txtPhase','Phase: '..t) end
+local function setPhaseUI(t)
+    UI.setValue('txtPhase','Phase: '..t)
+    if hudRefreshHeader then hudRefreshHeader() end
+end
 local function setRoundUI()  UI.setValue('txtRound','Round: '..G.roundNumber) end
 local function setCrownUI()
     local c = (G.players and G.players[G.crownIndex]) or nil
@@ -2189,6 +2247,7 @@ end
 local function setTurnUI(t, color)
     UI.setValue('txtTurn', t)
     if color then UI.setAttribute('txtTurn', 'color', hexOf(color)) end
+    if hudRefreshHeader then hudRefreshHeader() end
 end
 local function setStatus(t)  UI.setValue('txtStatus',t) end
 local function btn(id,on)    UI.setAttribute(id,'active',on and 'true' or 'false') end
@@ -10926,6 +10985,7 @@ function clearTurnTimer()
         UI.setAttribute('txtTurnTimer', 'active', 'false')
         UI.setValue('txtTurnTimer', '⏱ —')
     end)
+    if hudRefreshHeader then hudRefreshHeader() end
 end
 
 local function onTurnTimerExpired(token, context, color)
@@ -11009,6 +11069,7 @@ local function tickTurnTimer(token)
             UI.setAttribute('txtTurnTimer', 'color', '#FFCC66')
         end
     end)
+    if hudRefreshHeader then hudRefreshHeader() end
     if remaining <= 0 then
         onTurnTimerExpired(token, G.turnTimerContext, color)
         return
@@ -11042,9 +11103,80 @@ function startTurnTimer(context, color)
         UI.setAttribute('txtTurnTimer', 'color', '#FFCC66')
         UI.setValue('txtTurnTimer', label)
     end)
+    if hudRefreshHeader then hudRefreshHeader() end
     logTo(color, '⏱ Turn timer: '..formatTimerSeconds(secs)..' — act before it runs out.')
     Wait.time(function() tickTurnTimer(token) end, 1)
 end
+
+-- ── Main HUD panel: per-player collapse / compact view ───────────────────
+-- Global UI attributes are shared by every client, so per-player state is
+-- expressed with the `visibility` attribute (pipe list of colors that may see
+-- an element) instead of `active`. Dragging is already client-side in TTS.
+-- Globals on purpose: the main chunk is at the Lua 5.2 200-local limit.
+HUD = { minimized = {}, compact = {} }
+HUD_COLORS = { 'White','Brown','Red','Orange','Yellow','Green',
+               'Teal','Blue','Purple','Pink','Grey','Black' }
+
+-- Show every id in `ids` only to colors for which showFor(color) is true.
+-- All colors -> visibility cleared (visible to all); no colors -> inactive.
+function hudApplyVisibility(ids, showFor)
+    local keep = {}
+    for _, c in ipairs(HUD_COLORS) do
+        if showFor(c) then keep[#keep + 1] = c end
+    end
+    local vis = (#keep == #HUD_COLORS) and '' or table.concat(keep, '|')
+    for _, id in ipairs(ids) do
+        pcall(function()
+            UI.setAttribute(id, 'visibility', vis)
+            UI.setAttribute(id, 'active', (#keep > 0) and 'true' or 'false')
+        end)
+    end
+end
+
+function hudApply()
+    local mini, cmp = HUD.minimized, HUD.compact
+    hudApplyVisibility({ 'mainScroll', 'btnHudMin' }, function(c) return not mini[c] end)
+    hudApplyVisibility({ 'btnHudRestore' },           function(c) return mini[c] end)
+    hudApplyVisibility({ 'hudSec1', 'hudSec2', 'hudSec3', 'txtMode', 'btnHudCompact' },
+                       function(c) return not cmp[c] end)
+    hudApplyVisibility({ 'btnHudFull' },              function(c) return cmp[c] end)
+end
+
+-- Title-bar summary so a collapsed panel still shows what is going on.
+function hudRefreshHeader()
+    local g = G or {}
+    local who
+    if g.phase == 'TURN' then
+        who = g.currentColor
+    elseif g.phase == 'SELECTION' then
+        who = g.selectionOrder and g.selectionStep and g.selectionOrder[g.selectionStep]
+    end
+    if who == '' then who = nil end
+    local label
+    if g.turnTimerContext and (g.turnTimerRemaining or 0) > 0 then
+        -- Title bar is narrow: while a countdown runs show just "⏱ 45s · Red".
+        label = '⏱ ' .. formatTimerSeconds(g.turnTimerRemaining)
+    elseif g.phase == 'END' then
+        label = 'GAME OVER'
+    elseif g.phase == 'TURN' or g.phase == 'SELECTION' then
+        label = g.phase
+    else
+        label = 'SETUP'
+    end
+    if who then label = label .. ' · ' .. tostring(who) end
+    pcall(function() UI.setValue('txtHdrInfo', label) end)
+end
+
+function hudSetFlag(bucket, player, value)
+    local c = player and player.color
+    if not c or c == '' then return end
+    HUD[bucket][c] = value or nil
+    hudApply()
+end
+function onBtnHudMin(player)     hudSetFlag('minimized', player, true)  end
+function onBtnHudRestore(player) hudSetFlag('minimized', player, false) end
+function onBtnHudCompact(player) hudSetFlag('compact',   player, true)  end
+function onBtnHudFull(player)    hudSetFlag('compact',   player, false) end
 
 function onTurnTimerToggle(player, value, id)
     G.turnTimerEnabled = (value == 'True')
