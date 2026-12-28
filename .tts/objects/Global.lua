@@ -1926,8 +1926,9 @@ function buildUI()
        mainPanel   transparent, draggable container (never setAttribute its
                    size/position from Lua: that would snap a dragged panel back)
          mainHeader  30 px title bar = drag handle + per-player toggles
-         mainScroll  VerticalScrollView body; mainBody is content-size-fitted
-                     so it scrolls exactly as far as the active controls need
+         mainScroll  VerticalScrollView body (explicit 270x295: an unsized
+                     scroll view blows out to ~1000 px wide in TTS); mainBody's
+                     height = scroll extent, kept in sync by hudRefreshBodyHeight()
      Per-player collapse / compact state lives in HUD (Lua) and is applied with
      the `visibility` attribute, so one player's choice never affects another. -->
 <Panel id="mainPanel"
@@ -1938,7 +1939,7 @@ function buildUI()
        returnToOriginalPositionWhenReleased="false">
 
   <!-- Title bar (drag handle) -->
-  <Panel id="mainHeader" rectAlignment="UpperCenter" height="30" color="#0a0a1aF5"
+  <Panel id="mainHeader" rectAlignment="UpperCenter" width="270" height="30" color="#0a0a1aF5"
          tooltip="Drag this bar to move the Citadels panel.">
     <HorizontalLayout spacing="3" padding="8 4 3 3" childForceExpandWidth="false">
       <Text fontSize="11" fontStyle="Bold" color="#FFD700" alignment="MiddleLeft"
@@ -1969,20 +1970,24 @@ function buildUI()
   </Panel>
 
   <!-- Scrollable body -->
-  <VerticalScrollView id="mainScroll" rectAlignment="LowerCenter" height="295"
-         color="#111122EE"
+  <VerticalScrollView id="mainScroll" rectAlignment="LowerCenter" width="270" height="295"
+         color="#111122EE" raycastTarget="true"
          scrollSensitivity="25" verticalScrollbarVisibility="AutoHide"
-         scrollbarBackgroundColor="#FFFFFF10"
-         scrollbarColors="#9999AA99|#BBBBCCCC|#DDDDEEEE|#55556666"
+         scrollbarBackgroundColor="#1C1C30"
+         scrollbarColors="#77778A|#9999AA|#BBBBCC|rgba(0.4,0.4,0.45,0.5)"
          verticalScrollbarWidth="8">
-    <VerticalLayout id="mainBody" contentSizeFitter="vertical"
+    <!-- `height` is the scroll extent. TTS does not size scroll content
+         automatically, so hudRefreshBodyHeight() (Lua) recomputes it from the
+         rows that are currently active; HUD_BODY_ROWS must mirror the
+         preferredHeights below. -->
+    <VerticalLayout id="mainBody" height="464"
                     childForceExpandHeight="false"
                     spacing="5" padding="10 16 8 10" childAlignment="UpperCenter">
 
     <Text id="txtPhase" fontSize="12" color="#AADDFF"
           alignment="MiddleCenter" preferredHeight="20">Phase: SETUP</Text>
 
-    <HorizontalLayout spacing="4" preferredHeight="18">
+    <HorizontalLayout id="hudRowRoundCrown" spacing="4" preferredHeight="18">
       <Text id="txtRound" fontSize="11" color="#AAAAAA"
             alignment="MiddleCenter">Round: —</Text>
       <Text id="txtCrown" fontSize="11" color="#FFD88A"
@@ -2228,6 +2233,7 @@ function buildUI()
     refreshScenarioDisplay()
     refreshManualButtons()
     refreshManualValidation()
+    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
 end
 
 -- ============================================================
@@ -2250,7 +2256,10 @@ local function setTurnUI(t, color)
     if hudRefreshHeader then hudRefreshHeader() end
 end
 local function setStatus(t)  UI.setValue('txtStatus',t) end
-local function btn(id,on)    UI.setAttribute(id,'active',on and 'true' or 'false') end
+local function btn(id,on)
+    UI.setAttribute(id,'active',on and 'true' or 'false')
+    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
+end
 local function btnColor(id,active)
     local on  = '#1B6B3A|#27AE60|#145A32|#1B6B3A'
     local off = '#333355|#5555AA|#222244|#333355'
@@ -11167,6 +11176,54 @@ function hudRefreshHeader()
     pcall(function() UI.setValue('txtHdrInfo', label) end)
 end
 
+-- ── Scroll extent ────────────────────────────────────────────────────────
+-- TTS does not auto-size VerticalScrollView content, so mainBody gets an
+-- explicit `height` = sum of the rows that are currently active. This table
+-- mirrors the preferredHeights in buildUI(); keep them in sync.
+HUD_BODY_ROWS = {
+    { 'txtPhase', 20 }, { 'hudRowRoundCrown', 18 }, { 'txtMode', 18 },
+    { 'txtTurn', 36 }, { 'btnStart', 40 }, { 'hudSec1', 46 },
+    { 'btnReady', 40 }, { 'btnGold', 38 }, { 'btnDraw', 38 }, { 'btnEnd', 38 },
+    { 'txtTurnTimer', 22 }, { 'hudSec2', 70 }, { 'txtGold', 108 },
+    { 'btnAbility', 38 }, { 'btnAbility2', 38 }, { 'btnUniqueAbility', 34 },
+    { 'btnDistrictLab', 34 }, { 'btnDistrictMuseum', 34 }, { 'btnDistrictArmory', 34 },
+    { 'pnlTarget', 160 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 44 },
+}
+HUD_BODY_SPACING, HUD_BODY_PADDING = 5, 8 + 10 + 6   -- spacing, top+bottom+slack
+
+function hudIsActive(id)
+    local ok, v = pcall(function() return UI.getAttribute(id, 'active') end)
+    if not ok then return true end
+    return tostring(v or ''):lower() ~= 'false'
+end
+
+function hudRefreshBodyHeight()
+    HUD.pending = false
+    local total, rows = 0, 0
+    for _, row in ipairs(HUD_BODY_ROWS) do
+        if hudIsActive(row[1]) then total = total + row[2]; rows = rows + 1 end
+    end
+    if hudIsActive('btnBotsToggle') then   -- hudSec3: button + optional bot panel
+        total = total + 28 + (hudIsActive('pnlBotsGame') and 94 or 0)
+        rows = rows + 1
+    end
+    if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
+    total = total + HUD_BODY_PADDING
+    if HUD.bodyHeight ~= total then
+        HUD.bodyHeight = total
+        pcall(function() UI.setAttribute('mainBody', 'height', tostring(total)) end)
+    end
+end
+
+-- Coalesce bursts of btn() calls into one measurement next frame. A slow
+-- poll backs this up for the many direct UI.setAttribute(...,'active') sites.
+function hudScheduleBodyHeight()
+    if HUD.pending then return end
+    HUD.pending = true
+    Wait.frames(function() hudRefreshBodyHeight() end, 1)
+end
+Wait.time(function() hudRefreshBodyHeight() end, 0.5, -1)
+
 function hudSetFlag(bucket, player, value)
     local c = player and player.color
     if not c or c == '' then return end
@@ -11282,6 +11339,7 @@ function onBtnBotsToggle(player)
     if current == 'true' then
         UI.setAttribute('pnlBotsGame', 'active', 'false')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     else
         -- Sync all toggle states from G.bots before showing
         local colors = {'Red','Green','Blue','White','Pink','Yellow','Orange','Purple'}
@@ -11292,6 +11350,7 @@ function onBtnBotsToggle(player)
         end
         UI.setAttribute('pnlBotsGame', 'active', 'true')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▴')
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     end
 end
 
