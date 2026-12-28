@@ -1881,7 +1881,7 @@ function HUD.buildPillXml(prefix, theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
         '<!-- Minimalist Pill + Contextual Dock (', theme, ') -->',
-        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="88 -68" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="384 -68" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<Panel id="', x('pillBar'), '" rectAlignment="UpperCenter" width="340" height="36" color="', pal.header, '" tooltip="Drag this pill to move it.">',
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
@@ -3194,6 +3194,8 @@ local function resetGameToSetupState()
     btn('btnStart',false)
     btn('btnReady',false); btn('btnGold',false); btn('btnDraw',false)
     btn('btnEnd',false); btn('btnAbility',false); btn('btnAbility2',false)
+    btn('btnUniqueAbility', false); btn('btnDistrictLab', false)
+    btn('btnDistrictMuseum', false); btn('btnDistrictArmory', false)
     btn('btnBotsToggle', false)
     UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
     UI.setValue('btnStart','↺  Resetting...')
@@ -3275,6 +3277,9 @@ local function resetGameToSetupState()
         if G.resetToken ~= token then return end
         G.stashedGuids = {}
         G.resetting = false
+        -- A new game may have started after this reset was scheduled. Do not
+        -- flip the HUD back to SETUP or re-enable Start during active play.
+        if G.phase ~= 'SETUP' then return end
         pcall(function()
             setPhaseUI('SETUP'); setRoundUI(); setTurnUI('—'); setCrownUI(); updateGoldUI()
             refreshSetupModeLabel()
@@ -3474,6 +3479,7 @@ end
 -- ============================================================
 
 function onBtnStart(player)
+    if G.resetting then logTo(player.color, 'Table is still resetting — please wait a moment.'); return end
     if G.phase~='SETUP' then logTo(player.color,'Game already running!'); return end
     if not player.host  then logTo(player.color,'Only the host can start.'); return end
 
@@ -10722,6 +10728,10 @@ function endGame()
     -- Disable turn system on game end; restore setup panel for next game
     if setupHubShow then setupHubShow(true) else btn('setupPanel',true) end
     btn('btnStart',true)
+    btn('btnReady', false); btn('btnGold', false); btn('btnDraw', false)
+    btn('btnEnd', false); btn('btnAbility', false); btn('btnAbility2', false)
+    btn('btnUniqueAbility', false); btn('btnDistrictLab', false)
+    btn('btnDistrictMuseum', false); btn('btnDistrictArmory', false)
     btn('btnBotsToggle', false)
     UI.setAttribute('pnlBotsGame', 'active', 'false')
     UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')

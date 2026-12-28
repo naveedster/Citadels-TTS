@@ -14,6 +14,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - Main-chunk locals stay under the Lua 5.2 limit of 200 (new HUD state lives on the global `HUD` table).
 - **Playtest fixes:** TTS MoonSharp cannot assign `UI.setAttribute` / `UI.setValue`, so HUD mirroring now shadows `UI` with a proxy table around `HUD.rawUI`. Buttons use explicit `textColor`. The Top Command Ribbon sits below the TTS 2.0 toolbar. The Pill dock starts compact and grows only when details or targeting are open. Setup Hub cast list, icon-button widths, Auto End label, and Floating Card empty padding were tightened.
 - **Follow-up playtest:** `onBtnReady` ignores a click after the last character is chosen, when `G.selectionOrder[G.selectionStep]` is already nil. Ribbon rank targeting wraps the 3 button rows and Cancel instead of leaving empty space under the grid.
+- **Soak-test fixes:** Game Over and Reset Table hide unique-district and turn-action buttons. Start Game is blocked while a reset is in progress, and the reset finalizer no longer re-enables Start after a new game has begun. The Minimalist Pill starts to the right of the Setup Hub so it no longer covers the hub tabs.
 
 ## Unreleased (main) — Reset Table crash fix
 

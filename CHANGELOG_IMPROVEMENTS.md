@@ -278,3 +278,7 @@
 - **Follow-up playtest:** `onBtnReady` returns when `G.selectionOrder[G.selectionStep]`
   is nil after the last character pick. Ribbon rank targeting height wraps the 3
   button rows and Cancel.
+- **Soak-test follow-up:** Reset Table and Game Over hide Smithy/Lab/Museum/Armory
+  and turn-action buttons. `onBtnStart` refuses clicks while `G.resetting` is true,
+  and the reset finalizer skips SETUP UI restore if a new game already started.
+  Pill default position is `384, -68`, to the right of the Setup Hub.
