@@ -1912,12 +1912,21 @@ function buildUI()
   </VerticalLayout>
 </Panel>
 
-<!-- MAIN GAME PANEL -->
+<!-- MAIN GAME PANEL
+     Anchored to the TOP-right edge (not vertically centred) so it stays clear
+     of the native TTS 2.0 HUD, which reserves two bands on the right edge in
+     1080p reference units (TTS scales screen-space XML by screenHeight/1080):
+       * top    ~0-116 px  : player nameplate + "Find Players" row
+       * bottom ~0-306 px  : object hover controls (Flip / Rotate / Context
+                             Menu / Inspect) + the corner notes icon
+     The usable band is therefore y=130..750 from the top -> 620 px tall
+     (~14 px clearance above, ~23 px below). Keep the bottom edge above 750
+     if you grow this panel. -->
 <Panel id="mainPanel"
-       width="260" height="600"
-       anchorMin="1 0.5" anchorMax="1 0.5"
-       pivot="1 0.5"
-       offsetMin="-270 -300" offsetMax="-10 300"
+       width="260" height="620"
+       anchorMin="1 1" anchorMax="1 1"
+       pivot="1 1"
+       offsetMin="-270 -750" offsetMax="-10 -130"
        color="#111122EE">
 
   <VerticalLayout spacing="6" padding="12 12 12 12" childAlignment="UpperCenter">
@@ -1955,18 +1964,20 @@ function buildUI()
               >🔧 Debug Logging (test only — spoils secrets!)</Toggle>
     </HorizontalLayout>
 
-    <Text fontSize="10" color="#FFBB88" preferredHeight="18"
-          alignment="MiddleLeft">Feedback (GitHub Issues)</Text>
-    <HorizontalLayout spacing="4" preferredHeight="22">
+    <!-- Label + buttons share one row to keep the panel inside its 620 px band -->
+    <HorizontalLayout spacing="4" preferredHeight="22" childForceExpandWidth="false">
+      <Text fontSize="10" color="#FFBB88" preferredWidth="64" flexibleWidth="0"
+            alignment="MiddleLeft"
+            tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>
       <Button id="btnBugReport" fontSize="9" color="#FF8888"
               colors="#4A1A00|#993300|#2A0F00|#4A1A00"
-              preferredHeight="22" onClick="onBtnBugReport"
+              preferredHeight="22" flexibleWidth="1" onClick="onBtnBugReport"
               tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">
         🐛  Bug
       </Button>
       <Button id="btnFeatureIdea" fontSize="9" color="#AADDFF"
               colors="#1A334A|#336699|#0F2233|#1A334A"
-              preferredHeight="22" onClick="onBtnFeatureIdea"
+              preferredHeight="22" flexibleWidth="1" onClick="onBtnFeatureIdea"
               tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">
         💡  Feature
       </Button>
