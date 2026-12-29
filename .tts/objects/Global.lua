@@ -1347,13 +1347,32 @@ local function takeFromBowl(dest, amount)
     amount = amount or 0
     local bp   = bowlPos()
     local moved = 0
+    -- liftThenPlace does not move the coin in this frame. Reserve the GUID now
+    -- so a second seat in the same recount cannot take the same bowl coin.
+    G.bowlMoveReserved = G.bowlMoveReserved or {}
+    for guid, _ in pairs(G.bowlMoveReserved) do
+        local reserved = getObjectFromGUID(guid)
+        local stillInBowl = false
+        if reserved then
+            pcall(function()
+                local rp = reserved.getPosition()
+                if rp and math.sqrt((rp.x-bp.x)^2+(rp.z-bp.z)^2) <= BOWL_RADIUS then
+                    stillInBowl = true
+                end
+            end)
+        end
+        if not stillInBowl then G.bowlMoveReserved[guid] = nil end
+    end
     for _,o in ipairs(getAllObjects()) do
         if moved >= amount then break end
         pcall(function()
             if o.getName() == 'Gold' then
-                if G.lockedCoins and G.lockedCoins[o.getGUID()] then return end
+                local guid = o.getGUID()
+                if G.lockedCoins and guid and G.lockedCoins[guid] then return end
+                if guid and G.bowlMoveReserved[guid] then return end
                 local p = o.getPosition()
                 if math.sqrt((p.x-bp.x)^2+(p.z-bp.z)^2) <= BOWL_RADIUS then
+                    if guid then G.bowlMoveReserved[guid] = true end
                     liftThenPlace(o, {
                         x = dest.x + (math.random()-0.5)*1.2,
                         y = dest.y,
@@ -8111,6 +8130,13 @@ function confirmThievesDenBuild()
           ..pb.dname..' with -'..discardCount..'g discount!')
 end
 
+-- Declared here, assigned later. handleRankPick runs from a UI click after load,
+-- but a local declared later is not visible here and resolves as a nil global.
+local blackmailerReveal
+local blackmailerPass
+local botBestPublicRankTargetRandomized
+local botPublicStrategicRankScore
+
 -- Shared rank pick handler
 function handleRankPick(player, rank)
     local mode = G.targeting
@@ -9860,7 +9886,7 @@ function onBtnPick_9(p) handleRankPick(p,9) end
 --  Called after a threatened player refuses to pay.
 --  Blackmailer chooses to flip the marker (!flip) or pass (!pass).
 -- ------------------------------------------------------------
-local function blackmailerReveal(revealerColor)
+blackmailerReveal = function(revealerColor)
     local pending = G.blackmailRefusalPending
     if not pending then return end
     G.blackmailRefusalPending = nil
@@ -9893,7 +9919,7 @@ local function blackmailerReveal(revealerColor)
     updateGoldUI()
 end
 
-local function blackmailerPass()
+blackmailerPass = function()
     local pending = G.blackmailRefusalPending
     if not pending then return end
     G.blackmailRefusalPending = nil
@@ -14384,7 +14410,7 @@ end
 
 -- Pick among the strongest public target ranks, but allow a little randomness
 -- inside a narrow score band so Witch does not feel perfectly scripted.
-local function botBestPublicRankTargetRandomized(excludeGuid, scorer)
+botBestPublicRankTargetRandomized = function(excludeGuid, scorer)
     local candidates = {}
     local topScore = -math.huge
     for rank, guid in pairs(G.gameCast or {}) do
@@ -14503,7 +14529,7 @@ local function botPublicCharacterFitForPlayer(observerColor, playerColor, guid, 
     return score
 end
 
-local function botPublicStrategicRankScore(color, candidate, role)
+botPublicStrategicRankScore = function(color, candidate, role)
     local seenChars = botSeenCharSet(color)
     local bestFit = -math.huge
     for _, playerColor in ipairs(G.players or {}) do
