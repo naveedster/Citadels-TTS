@@ -7,6 +7,10 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - Signed warrants stay face-down when the warranted character is called. The Magistrate may reveal the warrant only after that player pays to build, and confiscation is optional.
 - Confiscation refunds gold spent (Thieves' Den cards stay spent), scores the district's printed face value for the Magistrate, updates city types/costs, refuses duplicates, and skips unpaid Framework / Necropolis builds so the next paid build can still be taken.
 - Blank warrants must be placed on occupied character ranks. Bot Magistrates decide confiscation from public city information only.
+## Unreleased — Remaining rules audit fixes
+
+- Rank 4 crown, Bishop protection, Queen killed-rank-4 payout, Emperor target/card rules, Witch gather-then-bewitch, Trader trade-build limit, Tax Collector 2–3p other-character tax, Artist `cityCosts`, Abbot richest-player ties, Alchemist/Poor House order, Witch Park/Poor House timing, Quarry/Wizard duplicate name counts, Magician/Blackmailer HUD instead of chat-only, 4p Queen scenario fallback, and Round 1 deal-before-selection.
+- Bank gold substitutes (rulebook p. 6): when the bowl is short, clone unlocked `Gold` coins so physical coins keep matching the HUD.
 
 ## Unreleased — Bot difficulty and human-like play
 
