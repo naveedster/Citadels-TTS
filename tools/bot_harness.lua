@@ -333,9 +333,90 @@ local function runMatchup(label, diffs, games)
     return wins, scores, counts, errN
 end
 
+local function assertTrue(cond, msg)
+    if not cond then
+        io.stderr:write('RULE CHECK FAILED: ' .. msg .. '\n')
+        os.exit(1)
+    end
+end
+
+local function runMagistrateRuleChecks()
+    print('Magistrate rule checks')
+    G.frameworkMode = false
+    G.necropolisMode = false
+    assertTrue(magistrateBuildWasPaid(3, false) == true, 'paid gold build is confiscable')
+    assertTrue(magistrateBuildWasPaid(0, true) == true, 'Thieves Den card payment is confiscable')
+    G.frameworkMode = true
+    assertTrue(magistrateBuildWasPaid(0, false) == false, 'Framework build is not paid')
+    G.frameworkMode = false
+    G.necropolisMode = true
+    assertTrue(magistrateBuildWasPaid(0, false) == false, 'unpaid Necropolis is not paid')
+    G.necropolisMode = false
+    assertTrue(magistratePrintedValue("Thieves' Den", 4) == 6, 'Thieves Den scores printed 6')
+    assertTrue(magistratePrintedValue('Castle', 4) == 4, 'printed Castle value')
+
+    G.cityNames = { Blue = { Castle = true } }
+    assertTrue(magistrateHasIdentical('Blue', 'Castle') == true, 'duplicate blocks confiscation')
+    assertTrue(magistrateHasIdentical('Blue', 'Manor') == false, 'different name can be confiscated')
+
+    -- Optional confiscation: pass leaves the district with the builder and refunds nothing extra.
+    G.phase = 'TURN'
+    G.currentColor = 'Red'
+    G.currentChar = 'dff2e7'
+    G.players = { 'Red', 'Blue' }
+    G.gold = { Red = 4, Blue = 2 }
+    G.citySize = { Red = 0, Blue = 0 }
+    G.cityScore = { Red = 0, Blue = 0 }
+    G.cityTypes = { Red = {}, Blue = {} }
+    G.cityCosts = { Red = {}, Blue = {} }
+    G.cityNames = { Red = {}, Blue = {} }
+    G.buildTypes = { Red = {}, Blue = {} }
+    G.uniqueBuilt = { Red = {}, Blue = {} }
+    G.taxInCast = false
+    G.magistrateColor = 'Blue'
+    G.warrantedChar = 'dff2e7'
+    G.warrantBuilds = { Red = true }
+    G.magistratePending = {
+        color = 'Red', magistrateColor = 'Blue', cost = 3, dtype = 'noble',
+        distName = 'Manor', scoreValue = 3, isFree = false,
+        buildCountBeforeAttempt = 0, thievesPaid = false,
+        districtData = { color = 'Red', cost = 3, districtType = 'noble', districtName = 'Manor' },
+    }
+    magistrateResolveConfiscation(false)
+    assertTrue(G.magistratePending == nil, 'pass clears pending confiscation')
+    assertTrue((G.citySize.Red or 0) == 1, 'pass keeps district in builder city')
+    assertTrue((G.citySize.Blue or 0) == 0, 'pass does not add district to Magistrate')
+    assertTrue((G.gold.Red or 0) == 4, 'pass does not refund gold already paid')
+
+    -- Confiscation refunds gold paid and scores printed face value for the Magistrate.
+    G.gold = { Red = 1, Blue = 2 }
+    G.citySize = { Red = 0, Blue = 0 }
+    G.cityScore = { Red = 0, Blue = 0 }
+    G.cityTypes = { Red = {}, Blue = {} }
+    G.cityCosts = { Red = {}, Blue = {} }
+    G.cityNames = { Red = {}, Blue = {} }
+    G.buildTypes = { Red = {}, Blue = {} }
+    G.uniqueBuilt = { Red = {}, Blue = {} }
+    G.magistratePending = {
+        color = 'Red', magistrateColor = 'Blue', cost = 2, dtype = 'unique',
+        distName = "Thieves' Den", scoreValue = 5, isFree = false,
+        buildCountBeforeAttempt = 0, thievesPaid = true,
+        districtData = { color = 'Red', cost = 2, districtType = 'unique', districtName = "Thieves' Den" },
+    }
+    magistrateResolveConfiscation(true)
+    assertTrue((G.gold.Red or 0) == 3, 'confiscation refunds gold spent, not cards')
+    assertTrue((G.citySize.Red or 0) == 0, 'confiscated district never enters builder city')
+    assertTrue((G.citySize.Blue or 0) == 1, 'Magistrate receives confiscated district')
+    assertTrue((G.cityScore.Blue or 0) == 6, 'Magistrate scores printed face value')
+    assertTrue(G.cityTypes.Blue.unique == true, 'Magistrate cityTypes updated')
+    assertTrue(G.cityCosts.Blue[1] == 6, 'Magistrate cityCosts uses face value')
+    print('  Magistrate rule checks passed')
+end
+
 local games = tonumber(arg[1]) or 80
 print('Citadels bot harness')
 print('Loaded Global.lua; BOT profiles: easy/normal/hard')
+runMagistrateRuleChecks()
 
 -- Homogeneous tables
 runMatchup('all Easy', {'easy','easy','easy','easy'}, games)

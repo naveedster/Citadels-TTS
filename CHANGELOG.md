@@ -2,6 +2,12 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
+## Unreleased — Magistrate warrant rules
+
+- Signed warrants stay face-down when the warranted character is called. The Magistrate may reveal the warrant only after that player pays to build, and confiscation is optional.
+- Confiscation refunds gold spent (Thieves' Den cards stay spent), scores the district's printed face value for the Magistrate, updates city types/costs, refuses duplicates, and skips unpaid Framework / Necropolis builds so the next paid build can still be taken.
+- Blank warrants must be placed on occupied character ranks. Bot Magistrates decide confiscation from public city information only.
+
 ## Unreleased — Bot difficulty and human-like play
 
 - **Bot difficulty** — Setup Hub and Manage Bots now have a default Easy / Normal / Hard setting plus a per-bot cycle control, so one table can mix difficulties. Settings live on game state, survive Reset Table, and are written by a light `onSave` / `onLoad` snapshot. Adding a bot logs `[BOT] Blue (Hard) is now a computer player.`
