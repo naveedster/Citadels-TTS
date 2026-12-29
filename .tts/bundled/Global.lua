@@ -734,7 +734,11 @@ local function uniqueDeckIsPure(d)
         if districtDeckKindForName(name or '') ~= 'unique' then return false end
         local pos = nil
         pcall(function() pos = d.getPosition() end)
-        return nearAnchorXZ(pos, RESET_DECK_ANCHORS.unique, 2.5)
+        local anchor = RESET_DECK_ANCHORS.unique
+        if not pos or not anchor or not anchor.position then return false end
+        local dx = (pos.x or 0) - (anchor.position.x or 0)
+        local dz = (pos.z or 0) - (anchor.position.z or 0)
+        return (dx * dx + dz * dz) <= (2.5 * 2.5)
     end
     if typ ~= 'Deck' and typ ~= 'DeckCustom' then return false end
     local ok, contents = pcall(function() return d.getObjects() end)
