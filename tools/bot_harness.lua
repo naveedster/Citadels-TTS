@@ -420,6 +420,42 @@ local function checkSelectionRules()
     if #G.activeCharGuids ~= 8 then failRule('8p + 9 chars pool size '..#G.activeCharGuids) end
     if not G.faceDownDiscardGuid then failRule('8p must still discard 1 face-down') end
 
+    -- p.7: 2-player games use ranks 1-8 by default. Selection still works with 8 cards.
+    G.playerCount = 2
+    G.gameCast = eight
+    G.faceUpDiscards = {}
+    doDiscardPhase()
+    if next(G.faceUpDiscards) ~= nil then failRule('2p should discard 0 face-up') end
+    if not G.faceDownDiscardGuid then failRule('2p must discard 1 face-down') end
+    if G.gameCast[9] then failRule('2p default harness cast should stay at 8 characters') end
+    if #G.activeCharGuids ~= 7 then failRule('2p + 8 chars pool size '..#G.activeCharGuids) end
+    if selectionFaceUpDiscardCount() ~= 0 then failRule('2p face-up count should be 0') end
+
+    -- 2p Rank 9 override: same 4-step procedure still deals 2 characters each.
+    -- 9 cards, 1 opening face-down, then picks/discards: 8→7→6→5→4→3→2 leftovers.
+    G.playerCount = 2
+    G.gameCast = nine
+    G.faceUpDiscards = {}
+    doDiscardPhase()
+    if selectionFaceUpDiscardCount() ~= 0 then failRule('2p + 9 chars face-up count should be 0') end
+    if not G.faceDownDiscardGuid then failRule('2p + 9 chars must discard 1 face-down') end
+    if #G.activeCharGuids ~= 8 then failRule('2p + 9 chars pool size '..#G.activeCharGuids) end
+    local pool = {}
+    for _,g in ipairs(G.activeCharGuids) do table.insert(pool, g) end
+    local picks = {Red=0, Blue=0}
+    local order = {'Red','Blue','Red','Blue'}
+    for step=1,4 do
+        if #pool < 1 then failRule('2p + 9 chars ran out of cards at step '..step) end
+        table.remove(pool, 1) -- pick
+        picks[order[step]] = picks[order[step]] + 1
+        if step==2 or step==3 then
+            if #pool < 1 then failRule('2p + 9 chars missing mid-round discard at step '..step) end
+            table.remove(pool, 1) -- chosen face-down discard
+        end
+    end
+    if picks.Red ~= 2 or picks.Blue ~= 2 then failRule('2p + 9 chars did not give each player 2 characters') end
+    if #pool ~= 2 then failRule('2p + 9 chars should leave 2 leftovers, got '..#pool) end
+
     G.activeCharGuids = {'a','b','c','d','e'}
     local discarded = selectionRandomMidDiscard()
     if not discarded then failRule('3p random mid discard returned nil') end

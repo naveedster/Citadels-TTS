@@ -499,6 +499,7 @@ local G = {
     -- For manual mode: one selected GUID per rank (index = rank number)
     manualSelection = {nil,nil,nil,nil,nil,nil,nil,nil,nil},
     includeRank9    = false,       -- rank-9 toggle (scenario/random/manual)
+    rank9Override2p = false,       -- 2p Rank 9 override (not recommended; default off)
     -- Unique district mode: 'scenario' | 'custom' | 'alluniques'
     uniqueMode      = 'scenario',
     randomizeUniques = false,      -- if true, use a random scenario-sized unique package from all 30
@@ -1383,11 +1384,24 @@ local function resolveCast()
             end
             cast[rank] = guid
         end
-        -- Rank 9: required for 3p/8p regardless of toggle; otherwise respect G.includeRank9
+        -- Rank 9: required for 3p/8p regardless of toggle; otherwise respect G.includeRank9.
+        -- p.7: 2-player games use ranks 1–8 by default. Optional override can include Rank 9.
         local r9 = s.rank9
         if r9 and (REQUIRES_5P[r9] and n<5) then r9=nil end -- Queen needs 5+
         local forceRank9 = (n==3 or n==8)
-        if forceRank9 then
+        if n==2 then
+            if G.rank9Override2p then
+                if r9 then
+                    cast[9]=r9
+                else
+                    local pool={}
+                    for _,g in ipairs(RANKS[9]) do
+                        if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+                    end
+                    if #pool>0 then cast[9]=pool[math.random(#pool)] end
+                end
+            end
+        elseif forceRank9 then
             -- Must have rank 9; use scenario's if valid, else pick random
             if r9 then cast[9]=r9
             else
@@ -1422,8 +1436,8 @@ local function resolveCast()
             end
             cast[rank]=pool[math.random(#pool)]
         end
-        -- Rank 9
-        local need9 = (n==3 or n==8) or G.includeRank9
+        -- Rank 9: 2p skips it unless the not-recommended override is on.
+        local need9 = (n==2 and G.rank9Override2p) or (n~=2 and ((n==3 or n==8) or G.includeRank9))
         if need9 then
             local pool={}
             for _,g in ipairs(RANKS[9]) do
@@ -1436,8 +1450,17 @@ local function resolveCast()
         for rank=1,9 do
             cast[rank]=G.manualSelection[rank]
         end
+        -- p.7: 2-player games skip rank 9 unless the override is on.
+        if n==2 and not G.rank9Override2p then
+            cast[9]=nil
+        elseif n==2 and G.rank9Override2p and not cast[9] then
+            local pool={}
+            for _,g in ipairs(RANKS[9]) do
+                if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+            end
+            if #pool>0 then cast[9]=pool[math.random(#pool)] end
         -- Force rank 9 for 3p/8p if not set
-        if (n==3 or n==8) and not cast[9] then
+        elseif (n==3 or n==8) and not cast[9] then
             local pool={}
             for _,g in ipairs(RANKS[9]) do
                 if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
@@ -1489,6 +1512,10 @@ local function validateManual()
     -- Check Emperor ban for 2p
     if n==2 and G.manualSelection[4]==GUID.emperor then
         return false, 'Emperor cannot be used in a 2-player game.'
+    end
+    -- p.7: 2-player games skip rank 9 unless the not-recommended override is on.
+    if n==2 and not G.rank9Override2p then
+        G.manualSelection[9]=nil
     end
     -- Check Queen requires 5+
     if G.manualSelection[9]==GUID.queen and n<5 then
@@ -2636,9 +2663,9 @@ function buildUI()
           Include Rank 9
         </Toggle>
 
-        <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter"
+        <Text id="txtRank9HintScenario" fontSize="9" color="#C8B48A" alignment="MiddleCenter"
               preferredHeight="20" flexibleHeight="0" resizeTextForBestFit="false">
-          Always included for 3- and 8-player games.
+          2p skips Rank 9 unless the override is on.
         </Text>
 
       </VerticalLayout>
@@ -2654,9 +2681,9 @@ function buildUI()
                 onValueChanged="onTogRank9Random">
           Include Rank 9
         </Toggle>
-        <Text fontSize="10" color="#C8B48A" alignment="MiddleCenter" preferredHeight="50" flexibleHeight="0"
+        <Text id="txtRank9HintRandom" fontSize="10" color="#C8B48A" alignment="MiddleCenter" preferredHeight="50" flexibleHeight="0"
               resizeTextForBestFit="false">
-          Rank 9 is always included in 3- and 8-player games.
+          Rank 9 is always included in 3- and 8-player games. 2p skips it unless overridden.
         </Text>
       </VerticalLayout>
     </Panel>
@@ -2998,10 +3025,26 @@ local function showSetupPane(mode)
 end
 
 local function refreshRank9Toggles()
-    local state = G.includeRank9 and 'true' or 'false'
+    local n = #configuredPlayerList()
+    local twoP = (n==2)
+    local state
+    local label
+    if twoP then
+        state = G.rank9Override2p and 'true' or 'false'
+        label = 'Rank 9 in 2-player (not recommended)'
+    else
+        state = G.includeRank9 and 'true' or 'false'
+        label = 'Include Rank 9'
+    end
     UI.setAttribute('togRank9Scenario','isOn', state)
     UI.setAttribute('togRank9Random',  'isOn', state)
     UI.setAttribute('togRank9Manual',  'isOn', state)
+    UI.setAttribute('togRank9Scenario','text', label)
+    UI.setAttribute('togRank9Random',  'text', label)
+    UI.setAttribute('togRank9Manual',  'text', label)
+    UI.setAttribute('togRank9Scenario','interactable', 'true')
+    UI.setAttribute('togRank9Random',  'interactable', 'true')
+    UI.setAttribute('togRank9Manual',  'interactable', 'true')
 end
 
 -- Rebuild the scenario description + cast lines
@@ -3015,7 +3058,9 @@ function refreshScenarioDisplay()
     if s.rank9 then
         local suffix = G.includeRank9 and '' or ' (disabled)'
         local n = #configuredPlayerList()
-        if s.rank9==GUID.queen and n<5 and (G.includeRank9 or n==3 or n==8) then
+        if n==2 then
+            suffix = G.rank9Override2p and ' (2p override, not recommended)' or ' (skipped in 2p)'
+        elseif s.rank9==GUID.queen and n<5 and (G.includeRank9 or n==3 or n==8) then
             suffix = ' → Artist or Tax Collector (Queen needs 5+ players)'
         end
         table.insert(lines,'R9: '..CHAR_NAME[s.rank9]..suffix)
@@ -3728,26 +3773,42 @@ end
 
 function onTogRank9Scenario(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+    else
+        G.includeRank9 = (value=='True')
+    end
     refreshRank9Toggles()
     refreshScenarioDisplay()
 end
 
 function onTogRank9Random(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+    else
+        G.includeRank9 = (value=='True')
+    end
     refreshRank9Toggles()
 end
 
 function onTogRank9Manual(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
-    refreshRank9Toggles()
-    -- If turning off, clear manual rank9 selection
-    if not G.includeRank9 then
-        G.manualSelection[9]=nil
-        refreshManualButtons()
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+        if not G.rank9Override2p then
+            G.manualSelection[9]=nil
+            refreshManualButtons()
+        end
+    else
+        G.includeRank9 = (value=='True')
+        -- If turning off, clear manual rank9 selection
+        if not G.includeRank9 then
+            G.manualSelection[9]=nil
+            refreshManualButtons()
+        end
     end
+    refreshRank9Toggles()
     refreshManualValidation()
 end
 
@@ -3756,6 +3817,13 @@ function onManualBtn(player, _, id)
     if not player.host then return end
     local rank, col = id:match('mBtn_(%d+)_(%d+)')
     rank=tonumber(rank); col=tonumber(col)
+    if rank==9 and #configuredPlayerList()==2 and not G.rank9Override2p then
+        logTo(player.color, 'Turn on Rank 9 in 2-player (not recommended) before picking a Rank 9 character.')
+        G.manualSelection[9]=nil
+        refreshManualButtons()
+        refreshManualValidation()
+        return
+    end
     local guid = RANKS[rank][col]
 
     -- Toggle: if already selected, deselect; otherwise select
@@ -3764,7 +3832,10 @@ function onManualBtn(player, _, id)
     else
         G.manualSelection[rank] = guid
         -- If rank 9 was just picked, auto-enable include toggle
-        if rank==9 then G.includeRank9=true end
+        if rank==9 then
+            if #configuredPlayerList()==2 then G.rank9Override2p=true
+            else G.includeRank9=true end
+        end
     end
 
     refreshManualButtons()
@@ -4005,6 +4076,9 @@ function startGame()
     UI.setValue('txtMode', modeLabel)
 
     log('Game started — '..G.playerCount..' players — '..modeLabel)
+    if G.playerCount==2 and G.gameCast[9] then
+        printToAll('2-player Rank 9 override is on (not recommended). Official rules use ranks 1–8 only. Selection still gives each player two characters.', {1.0,0.75,0.35})
+    end
     setCrownUI(); updateGoldUI()
 
     -- Play intro music: "The race to build the greatest"
@@ -16017,6 +16091,11 @@ end)() -- bot AI nested scope (locals limit)
 -- Grey = spectator/disconnect. Any other color = player sat in that seat.
 function onPlayerConnect(player)
     if hudOnPlayerSeated then hudOnPlayerSeated(player) end
+    if G.phase=='SETUP' then
+        refreshRank9Toggles()
+        refreshScenarioDisplay()
+        refreshManualValidation()
+    end
 end
 
 function onPlayerChangeColor(player_color)
@@ -16044,6 +16123,11 @@ function onPlayerChangeColor(player_color)
                 end
                 syncBotTakeoversFromSeats()
             end, 0.35)
+        end
+        if G.phase=='SETUP' then
+            refreshRank9Toggles()
+            refreshScenarioDisplay()
+            refreshManualValidation()
         end
     end, 0.1)
 end
