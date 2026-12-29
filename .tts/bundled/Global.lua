@@ -5015,7 +5015,11 @@ function onBtnReady(player)
                       or (G.playerCount==7 and G.selectionStep==7)
                       or (G.playerCount==8 and G.selectionStep==8)
     if #charCardsInHand > (isSecondPick and 2 or 1) then
-        if not player.lockIn then
+        -- TTS click handlers receive Player userdata. Custom fields such as
+        -- lockIn exist only on the plain table passed by confirmThroughReady.
+        -- rawget avoids a metamethod error if a table stub rejects unknown fields.
+        local lockIn = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockIn then
             logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
             return
         end
