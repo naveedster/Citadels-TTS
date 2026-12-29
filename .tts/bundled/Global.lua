@@ -807,6 +807,39 @@ local function looseUniqueCardsNearHome()
     return loose
 end
 
+local function uniqueCardsStillAway()
+    -- Unique cards that have not reached the home deck or the anchor yet.
+    -- Includes cards still inside the district deck after a reset.
+    local away = 0
+    local anchor = RESET_DECK_ANCHORS.unique
+    local district = getObjectFromGUID(GUID.districtCards)
+    if district and district.getObjects then
+        local ok, contents = pcall(function() return district.getObjects() end)
+        if ok and contents then
+            for _, entry in ipairs(contents) do
+                if districtDeckKindForName(entry.name or '') == 'unique' then away = away + 1 end
+            end
+        end
+    end
+    for _, o in ipairs(getAllObjects()) do
+        pcall(function()
+            if (o.type == 'Card' or o.type == 'CardCustom')
+               and districtDeckKindForName(o.getName() or '') == 'unique'
+               and not uniqueCardHeld(o) then
+                local pos = o.getPosition()
+                local near = false
+                if anchor and anchor.position and pos then
+                    local dx = (pos.x or 0) - (anchor.position.x or 0)
+                    local dz = (pos.z or 0) - (anchor.position.z or 0)
+                    near = (dx * dx + dz * dz) <= (4 * 4)
+                end
+                if not near then away = away + 1 end
+            end
+        end)
+    end
+    return away
+end
+
 local function gatherUniqueCardsIntoHomeDeck(deck)
     local loose = looseUniqueCardsNearHome()
     if deck and (deck.type == 'Deck' or deck.type == 'DeckCustom') and uniqueDeckIsPure(deck) then
@@ -3575,6 +3608,9 @@ local function resetGameToSetupState()
     G.resetting = true
     G.resetStartedAt = os.time()
     G.resetToken = (G.resetToken or 0) + 1
+    G.uniqueSetupToken = (G.uniqueSetupToken or 0) + 1
+    G.uniqueSetupReady = false
+    G.uniqueSetupTries = 0
     local token = G.resetToken
     pcall(function() Wait.stopAll() end)
     pcall(function() MusicPlayer.stop() end)
@@ -3912,28 +3948,70 @@ end
 -- Pull the selected unique districts into the district deck and shuffle.
 -- Unselected unique cards stay in their home deck so reset/replay can rebuild cleanly.
 function setupUniqueDistricts()
-    G.mergedUniqueGuids = {}
-    G.uniqueSetupReady = false
-    -- Returned unique cards can still be forming a deck. Wait until the home
-    -- deck holds them before counting or dealing.
-    local function homeDeckReady(uniqueDeck)
-        if not uniqueDeck then return false end
+    local token = G.uniqueSetupToken or 0
+    if G.uniqueSetupTokenSeen ~= token then
+        G.uniqueSetupTokenSeen = token
+        G.mergedUniqueGuids = {}
+        G.uniqueSetupReady = false
+        G.uniqueSetupTries = 0
+        G.uniqueKeepNames = nil
+    end
+    if G.resetting then return end
+    -- Returned unique cards arrive and merge over several frames. A partial
+    -- home deck is not ready: wait until every unique card is back, then count.
+    local uniqueDeck = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
+    local districtDeck = findDistrictDeck()
+    local homeCount = 0
+    if uniqueDeck then
         local typ = nil
         pcall(function() typ = uniqueDeck.type end)
         if typ == 'Deck' or typ == 'DeckCustom' then
             local ok, contents = pcall(function() return uniqueDeck.getObjects() end)
-            return ok and contents and #contents > 0 and uniqueDeckIsPure(uniqueDeck)
+            if ok and contents then
+                for _, entry in ipairs(contents) do
+                    if districtDeckKindForName(entry.name or '') == 'unique' then
+                        homeCount = homeCount + 1
+                    end
+                end
+            end
+        elseif typ == 'Card' or typ == 'CardCustom' then
+            homeCount = 1
         end
-        return typ == 'Card' or typ == 'CardCustom'
     end
-    local uniqueDeck = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
-    local districtDeck = findDistrictDeck()
-    if not homeDeckReady(uniqueDeck) then
+    local looseNear = #looseUniqueCardsNearHome()
+    local away = uniqueCardsStillAway()
+    local expected = #ALL_UNIQUE_NAMES
+    if homeCount < expected or away > 0 or looseNear > 0 then
+        -- Pull a few unique cards still sitting in the district deck back home.
+        -- One batch per poll keeps the reset/start timing from growing each cycle.
+        if districtDeck and districtDeck.getObjects then
+            local pulled = 0
+            local ok, contents = pcall(function() return districtDeck.getObjects() end)
+            if ok and contents then
+                for _, entry in ipairs(contents) do
+                    if pulled >= 4 then break end
+                    if districtDeckKindForName(entry.name or '') == 'unique' and entry.guid then
+                        local taken = nil
+                        pcall(function()
+                            taken = districtDeck.takeObject({guid = entry.guid, smooth = false, flip = false})
+                        end)
+                        if taken then
+                            moveDistrictCardToHomeDeck(taken, 'unique')
+                            pulled = pulled + 1
+                        end
+                    end
+                end
+            end
+        end
         G.uniqueSetupTries = (G.uniqueSetupTries or 0) + 1
-        if G.uniqueSetupTries < 24 then
-            Wait.time(setupUniqueDistricts, 0.15)
+        if G.uniqueSetupTries < 40 then
+            Wait.time(function()
+                if (G.uniqueSetupToken or 0) ~= token or G.resetting then return end
+                setupUniqueDistricts()
+            end, 0.15)
             return
         end
+        log('WARNING: Unique cards not all back at the anchor ('..homeCount..'/'..expected..', away '..away..'). Continuing.')
     end
     G.uniqueSetupTries = 0
     uniqueDeck = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
@@ -4137,6 +4215,7 @@ function startGame()
     stashNonCastSetupAssets()
 
     -- Set up unique districts for this scenario (must happen before dealDistrictCards)
+    G.uniqueSetupToken = (G.uniqueSetupToken or 0) + 1
     setupUniqueDistricts()
 
     -- Move cast tokens into their display row
