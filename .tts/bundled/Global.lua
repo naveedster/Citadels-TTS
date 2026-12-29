@@ -871,10 +871,10 @@ local function removeCityCompletion(color, distName)
     G.citySize[color] = math.max(0, (G.citySize[color] or 0) - districtCompletionValue(distName))
 end
 
--- Flexible districts can impersonate different types at end-game scoring.
--- This helper picks the assignment that maximizes the 5-type bonus and then
--- minimizes remaining unique count for Ivory Tower / Wishing Well scoring.
-local function optimizeFlexibleTypeScoring(color)
+-- Haunted Quarter may impersonate one district type at end-game scoring.
+-- School of Magic is flexible only for resource-gaining abilities, never scoring.
+-- Choose the assignment that maximizes 5-type, Ivory Tower, Wishing Well, and Capitol.
+function optimizeFlexibleTypeScoring(color)
     local builtTypes = G.buildTypes and G.buildTypes[color] or {}
     local uniqueBuilt = G.uniqueBuilt and G.uniqueBuilt[color] or {}
     local baseCounts = {
@@ -885,15 +885,11 @@ local function optimizeFlexibleTypeScoring(color)
         unique = builtTypes.unique or 0,
     }
 
-    local flexible = {}
-    if uniqueBuilt['Haunted Quarter'] then table.insert(flexible, 'Haunted Quarter') end
-    if uniqueBuilt['School of Magic'] then table.insert(flexible, 'School of Magic') end
-
     local options = {'unique', 'noble', 'religious', 'trade', 'military'}
     local best = nil
-    local current = {}
+    local hqChoices = uniqueBuilt['Haunted Quarter'] and options or {'unique'}
 
-    local function evaluate()
+    local function evaluate(choice)
         local counts = {
             noble = baseCounts.noble,
             religious = baseCounts.religious,
@@ -901,41 +897,44 @@ local function optimizeFlexibleTypeScoring(color)
             military = baseCounts.military,
             unique = baseCounts.unique,
         }
-        for _, name in ipairs(flexible) do
-            local choice = current[name] or 'unique'
-            if choice ~= 'unique' then
-                counts.unique = math.max(0, counts.unique - 1)
-                counts[choice] = counts[choice] + 1
-            end
+        if uniqueBuilt['Haunted Quarter'] and choice ~= 'unique' then
+            counts.unique = math.max(0, counts.unique - 1)
+            counts[choice] = counts[choice] + 1
         end
 
         local typeCount = 0
-        for _, dtype in ipairs({'noble','religious','trade','military','unique'}) do
-            if (counts[dtype] or 0) > 0 then typeCount = typeCount + 1 end
+        local maxSame = 0
+        for _, dtype in ipairs(options) do
+            local n = counts[dtype] or 0
+            if n > 0 then typeCount = typeCount + 1 end
+            if n > maxSame then maxSame = n end
         end
         local uniqueCount = counts.unique or 0
+        local bonus = 0
+        if typeCount >= 5 then bonus = bonus + 3 end
+        if uniqueBuilt['Ivory Tower'] and uniqueCount == 1 then bonus = bonus + 5 end
+        -- 2016 Wishing Well scores +1 per unique district, including itself.
+        if uniqueBuilt['Wishing Well'] then bonus = bonus + uniqueCount end
+        if uniqueBuilt['Capitol'] and maxSame >= 3 then bonus = bonus + 3 end
 
         if not best
-           or typeCount > best.typeCount
-           or (typeCount == best.typeCount and uniqueCount < best.uniqueCount) then
-            best = {typeCount = typeCount, uniqueCount = uniqueCount}
+           or bonus > best.bonus
+           or (bonus == best.bonus and typeCount > best.typeCount)
+           or (bonus == best.bonus and typeCount == best.typeCount and uniqueCount > best.uniqueCount) then
+            best = {
+                typeCount = typeCount,
+                uniqueCount = uniqueCount,
+                maxSame = maxSame,
+                hauntedChoice = choice,
+                bonus = bonus,
+            }
         end
     end
 
-    local function walk(idx)
-        if idx > #flexible then
-            evaluate()
-            return
-        end
-        local name = flexible[idx]
-        for _, choice in ipairs(options) do
-            current[name] = choice
-            walk(idx + 1)
-        end
+    for _, choice in ipairs(hqChoices) do
+        evaluate(choice)
     end
-
-    walk(1)
-    return best or {typeCount = 0, uniqueCount = 0}
+    return best or {typeCount = 0, uniqueCount = 0, maxSame = 0, hauntedChoice = 'unique', bonus = 0}
 end
 
 local function contains(t,val)
@@ -2713,7 +2712,7 @@ function buildUI()
         <Toggle id="uq_Basilica" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Basilica (cost 4, religious): Score +1 for each odd-cost district in your city at game end.">Basilica</Toggle>
         <Toggle id="uq_Capitol" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Capitol (cost 5, noble): Score +3 if you have 3+ districts of the same type.">Capitol</Toggle>
+                tooltip="Capitol (cost 5, noble): Score +3 once if you have 3+ districts of the same type. Haunted Quarter can count toward that type.">Capitol</Toggle>
         <Toggle id="uq_Dragon_Gate" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Dragon Gate (cost 6, unique): Worth 6 pts + 2 bonus points at end.">Dragon Gate</Toggle>
         <Toggle id="uq_Factory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2725,11 +2724,11 @@ function buildUI()
         <Toggle id="uq_Great_Wall" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Great Wall (cost 6, unique): Warlord/Marshal pay +1 to destroy your districts.">Great Wall</Toggle>
         <Toggle id="uq_Haunted_Quarter" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Haunted Quarter (cost 2, unique): Counts as any district type for income and end-game bonuses.">Haunted Qtr</Toggle>
+                tooltip="Haunted Quarter (cost 2, unique): At game end, counts as any 1 district type. If counted as non-unique, it stops being unique.">Haunted Qtr</Toggle>
         <Toggle id="uq_Imperial_Treasury" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Imperial Treasury (cost 5, unique): Score +1 per gold you have at end of game.">Imp. Treasury</Toggle>
         <Toggle id="uq_Ivory_Tower" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Ivory Tower (cost 5, unique): Score +5 if this is your only unique district.">Ivory Tower</Toggle>
+                tooltip="Ivory Tower (cost 5, unique): Score +5 if this is your only unique district. Haunted Quarter can count as non-unique.">Ivory Tower</Toggle>
         <Toggle id="uq_Keep" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Keep (cost 3, unique): Cannot be destroyed by Warlord or Marshal.">Keep</Toggle>
         <Toggle id="uq_Laboratory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2742,7 +2741,7 @@ function buildUI()
           <VerticalLayout spacing="1" padding="0 0 0 0" childAlignment="UpperCenter"
                           flexibleWidth="1">
         <Toggle id="uq_Monument" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Monument (cost 4, unique): Counts as 2 districts toward completing your city. Score +4 if hand empty.">Monument</Toggle>
+                tooltip="Monument (cost 4, unique): Cannot be built if you already have 5+ districts. Counts as 2 districts toward completing your city.">Monument</Toggle>
         <Toggle id="uq_Museum" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Museum (cost 4, unique): Once per turn, tuck a card under — score +1 per tucked card.">Museum</Toggle>
         <Toggle id="uq_Necropolis" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2762,7 +2761,7 @@ function buildUI()
         <Toggle id="uq_Smithy" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Smithy (cost 5, unique): Once per turn, pay 2 gold to draw 3 cards.">Smithy</Toggle>
         <Toggle id="uq_Statue" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Statue (cost 3, unique): Score +3 if you hold the crown at end of game.">Statue</Toggle>
+                tooltip="Statue (cost 3, unique): Score +5 if you hold the crown at end of game.">Statue</Toggle>
         <Toggle id="uq_Thieves_Den" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Thieves' Den (cost 6, unique): Pay for any district using cards instead of gold (1 card = 1 gold).">Thieves' Den</Toggle>
         <Toggle id="uq_Theater" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2770,7 +2769,7 @@ function buildUI()
         <Toggle id="uq_Treasury" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Treasury (cost 5, unique): Gain 1 gold whenever you build a district.">Treasury</Toggle>
         <Toggle id="uq_Wishing_Well" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Wishing Well (cost 5, unique): Score +1 per unique district in your city at game end.">Wishing Well</Toggle>
+                tooltip="Wishing Well (cost 5, unique): Score +1 per unique district in your city at game end, including the Wishing Well.">Wishing Well</Toggle>
           </VerticalLayout>
         </HorizontalLayout>
       </VerticalLayout>
@@ -5704,6 +5703,55 @@ function countUniques(color)
         for _ in pairs(G.uniqueBuilt[color]) do n = n + 1 end
     end
     return n
+end
+
+-- Physical district cards in a city. Monument's 5-district cap uses this, not citySize.
+function physicalCityCount(color)
+    if G.cityCosts and G.cityCosts[color] then
+        return #G.cityCosts[color]
+    end
+    local n = 0
+    for _ in pairs(G.cityNames and G.cityNames[color] or {}) do n = n + 1 end
+    return n
+end
+
+function monumentBlockedForCity(color)
+    return physicalCityCount(color) >= 5
+end
+
+-- Walk a hand, expanding TTS decks so Map Room / Secret Vault still see stacked cards.
+function forEachHandCardName(color, callback)
+    local p = Player[color]
+    if not p or not p.getHandObjects then return end
+    local hand = {}
+    pcall(function() hand = p.getHandObjects() or {} end)
+    for _, hcard in ipairs(hand) do
+        local typ = nil
+        pcall(function() typ = hcard.type end)
+        if typ == 'Deck' or typ == 'DeckCustom' then
+            local contents = nil
+            pcall(function() contents = hcard.getObjects() end)
+            if type(contents) == 'table' then
+                for _, entry in ipairs(contents) do
+                    callback(((entry.name or ''):match('^%s*(.-)%s*$')) or '')
+                end
+            end
+        else
+            local n = ''
+            pcall(function() n = hcard.getName() or '' end)
+            callback((n:match('^%s*(.-)%s*$')) or n)
+        end
+    end
+end
+
+-- Tiebreak uses revealed ranks only. Killed non-rank-4 characters never reveal.
+function revealedTiebreakRank(guid)
+    if not guid then return 0 end
+    local rank = CHAR_RANK[guid] or 0
+    if G.killedChar and guid == G.killedChar and rank ~= 4 then
+        return 0
+    end
+    return rank
 end
 
 -- Count cards with odd cost in a player's city (Basilica awards +1 per odd-cost district)
@@ -8891,6 +8939,16 @@ function handleRankPick(player, rank)
             return
         end
 
+        -- Monument cannot enter a city that already has 5+ districts after the swap-out.
+        if theirDistrict == 'Monument' and (physicalCityCount(player.color) - 1) >= 5 then
+            logTo(player.color, 'MONUMENT: You cannot take the Monument if you would still have 5 or more districts.')
+            return
+        end
+        if myDistrict == 'Monument' and (physicalCityCount(dTarget) - 1) >= 5 then
+            logTo(player.color, 'MONUMENT: '..dTarget..' cannot receive the Monument with 5 or more districts remaining.')
+            return
+        end
+
         hideTargetPanels()
 
         -- Pay the cost difference
@@ -10412,6 +10470,12 @@ function onDistrictBuilt(districtData)
         return false
     end
 
+    -- Monument cannot be built if the city already has 5 or more districts.
+    if _distName == 'Monument' and monumentBlockedForCity(color) then
+        logTo(color, 'MONUMENT: You cannot build the Monument if you already have 5 or more districts in your city.')
+        return false
+    end
+
     -- Wizard peek: block building borrowed cards until the player clicks Done.
     -- After Done, wizardPeeking is cleared and the chosen card can be built for free.
     if G.wizardPeeking and color == G.currentColor and G.wizardBorrowedGuids then
@@ -10593,6 +10657,11 @@ function onDistrictBuilt(districtData)
         G.warrantBuilds[color] = true
         local magistrateColor = G.magistrateColor
         if magistrateColor and magistrateColor ~= color then
+            -- Monument still cannot enter a city that already has 5+ districts.
+            if distName == 'Monument' and monumentBlockedForCity(magistrateColor) then
+                logTo(magistrateColor, 'MONUMENT: You already have 5 or more districts, so you cannot confiscate the Monument.')
+                logTo(color, 'The Magistrate could not confiscate Monument (5-district limit). You keep it.')
+            else
             -- Refund the builder's gold
             giveGold(color, cost)
             -- Magistrate builds it for free — add to their city instead
@@ -10640,6 +10709,7 @@ function onDistrictBuilt(districtData)
             scheduleAutoEndTurnCheck(color, 0.2)
             -- Don't count this toward the builder's city — return early
             return true
+            end
         end
     end
     if G.warrantedChar and G.currentChar == G.warrantedChar then
@@ -10804,7 +10874,8 @@ function endGame()
         local baseScore = score
 
         -- ── Standard bonuses ─────────────────────────────
-        local tc=0; for _ in pairs(G.cityTypes[color] or {}) do tc=tc+1 end
+        local flex = optimizeFlexibleTypeScoring(color)
+        local tc = flex.typeCount or 0
         if tc>=5 then score=score+3; table.insert(bonuses,'+3  All 5 district types') end
         if G.completedFirst==color then score=score+4; table.insert(bonuses,'+4  First completed city')
         elseif (G.citySize[color] or 0)>=cityThreshold() then score=score+2; table.insert(bonuses,'+2  Completed city') end
@@ -10823,9 +10894,9 @@ function endGame()
         if ub['Dragon Gate'] then score=score+2; table.insert(bonuses,'+2  Dragon Gate') end
 
         -- Ivory Tower: +5 if it is the ONLY unique district in the city
+        -- Haunted Quarter counted as non-unique no longer counts as unique.
         if ub['Ivory Tower'] then
-            local uniqueCount = 0
-            for _ in pairs(ub) do uniqueCount = uniqueCount + 1 end
+            local uniqueCount = flex.uniqueCount or 0
             if uniqueCount == 1 then
                 score=score+5; table.insert(bonuses,'+5  Ivory Tower (only unique)')
             else
@@ -10833,10 +10904,9 @@ function endGame()
             end
         end
 
-        -- Wishing Well: +1 per unique district
+        -- Wishing Well: +1 per unique district, including itself (2016 card text)
         if ub['Wishing Well'] then
-            local ucount = 0
-            for _ in pairs(ub) do ucount=ucount+1 end
+            local ucount = flex.uniqueCount or 0
             score=score+ucount; table.insert(bonuses,'+'..ucount..'  Wishing Well ('..ucount..' uniques)')
         end
 
@@ -10848,14 +10918,12 @@ function endGame()
 
         -- Map Room: +1 per district card in hand (character cards excluded)
         if ub['Map Room'] then
-            local hand = Player[color] and Player[color].getHandObjects() or {}
             local dCount = 0
-            for _, hcard in ipairs(hand) do
-                local hn = hcard.getName() or ''
-                if DISTRICT_DATA[hn] or DISTRICT_DATA[hn:match('^%s*(.-)%s*$')] then
+            forEachHandCardName(color, function(hn)
+                if DISTRICT_DATA[hn] then
                     dCount = dCount + 1
                 end
-            end
+            end)
             score=score+dCount
             table.insert(bonuses,'+'..dCount..'  Map Room ('..dCount..' cards in hand)')
         end
@@ -10866,35 +10934,23 @@ function endGame()
             score=score+mc; table.insert(bonuses,'+'..mc..'  Museum ('..mc..' tucked cards)')
         end
 
-        -- Monument: +4 if hand is empty
-        if ub['Monument'] then
-            local hand = Player[color] and Player[color].getHandObjects() or {}
-            if #hand==0 then score=score+4; table.insert(bonuses,'+4  Monument (empty hand)') end
-        end
+        -- Monument has no empty-hand bonus; it only counts as 2 districts for completion.
 
-        -- Statue: +3 if this player holds the crown
+        -- Statue: +5 if this player holds the crown
         if ub['Statue'] then
             local crownHolder = G.players[G.crownIndex]
-            if crownHolder==color then score=score+3; table.insert(bonuses,'+3  Statue (has crown)') end
+            if crownHolder==color then score=score+5; table.insert(bonuses,'+5  Statue (has crown)') end
         end
 
-        -- Capitol: +3 if 3+ districts of same type
+        -- Capitol: +3 if 3+ districts of same type (Haunted Quarter may fill that type)
         if ub['Capitol'] then
-            if maxSameColorCount(color)>=3 then score=score+3; table.insert(bonuses,'+3  Capitol (3+ same type)') end
+            if (flex.maxSame or 0)>=3 then score=score+3; table.insert(bonuses,'+3  Capitol (3+ same type)') end
         end
 
         -- Secret Vault: +3 if held in hand at game end (it is never built into the city)
         local hasSecretVault = false
-        pcall(function()
-            local p = Player[color]
-            if p then
-                for _, hobj in ipairs(p.getHandObjects()) do
-                    pcall(function()
-                        local n = (hobj.getName() or ''):match('^%s*(.-)%s*$')
-                        if n == 'Secret Vault' then hasSecretVault = true end
-                    end)
-                end
-            end
+        forEachHandCardName(color, function(n)
+            if n == 'Secret Vault' then hasSecretVault = true end
         end)
         if hasSecretVault then score=score+3; table.insert(bonuses,'+3  Secret Vault (revealed from hand)') end
 
@@ -10902,12 +10958,6 @@ function endGame()
         if ub['Basilica'] then
             local oc = countOddCostDistricts(color)
             score=score+oc; table.insert(bonuses,'+'..oc..'  Basilica ('..oc..' odd-cost districts)')
-        end
-
-        -- Haunted Quarter: counts as 5th type → all-5-types bonus
-        if ub['Haunted Quarter'] and tc==4 then
-            score=score+3
-            table.insert(bonuses,'+3  Haunted Quarter (5th district type)')
         end
 
         scores[color]=score
@@ -10920,10 +10970,10 @@ function endGame()
 
         local g1 = G.chosenBy[color]
         local g2 = G.chosenBy2 and G.chosenBy2[color] or nil
-        local r1 = g1 and (CHAR_RANK[g1] or 0) or 0
-        local r2 = g2 and (CHAR_RANK[g2] or 0) or 0
+        local r1 = revealedTiebreakRank(g1)
+        local r2 = revealedTiebreakRank(g2)
         local lastRank = r1
-        local lastGuid = g1
+        local lastGuid = (r1 > 0) and g1 or nil
         if r2 > r1 then
             lastRank = r2
             lastGuid = g2
@@ -11832,16 +11882,17 @@ function BOT.richest(exclude)
 end
 
 function BOT.colorVariety(color)
+    -- Public city types only. Haunted Quarter is assigned the way end-game scoring would.
+    if optimizeFlexibleTypeScoring then
+        local flex = optimizeFlexibleTypeScoring(color)
+        return flex.typeCount or 0
+    end
     local n = 0
     local types = G.cityTypes and G.cityTypes[color]
     if types then
         for _, dtype in ipairs({'noble','religious','trade','military','unique'}) do
             if types[dtype] then n = n + 1 end
         end
-    end
-    if hasUnique and hasUnique(color, 'Haunted Quarter') then
-        -- Haunted Quarter can fill a missing type at game end; treat as a partial extra.
-        if n < 5 then n = n + 0.5 end
     end
     return n
 end
@@ -12050,11 +12101,15 @@ function BOT.scoreBuildCard(color, card, gold, extra)
     local score = (card.cost or 0) * 1.8
     local citySize = G.citySize[color] or 0
     local threshold = cityThreshold()
-    if citySize + 1 >= threshold then
+    local add = (card.name == 'Monument') and 2 or 1
+    if card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color) then
+        return -100, cost
+    end
+    if citySize + add >= threshold then
         score = score + 18
-    elseif citySize + 1 == threshold - 1 then
+    elseif citySize + add == threshold - 1 then
         score = score + 8
-    elseif citySize + 1 == threshold - 2 then
+    elseif citySize + add == threshold - 2 then
         score = score + 3.5
     end
     local missing = BOT.missingTypes(color)
@@ -12069,6 +12124,9 @@ function BOT.scoreBuildCard(color, card, gold, extra)
             score = score + 1.4
         end
         if card.name == 'Dragon Gate' or card.name == 'Monument' then score = score + 1.6 end
+        if card.name == 'Statue' and G.players and G.players[G.crownIndex] == color then
+            score = score + 2.2
+        end
     end
     -- Race if ahead; spend efficiently if behind.
     local leader = BOT.publicLeader(color)
@@ -12088,7 +12146,9 @@ function BOT.scoreGather(color)
     local hasQuarry = hasUnique and hasUnique(color, 'Quarry')
     for _, card in ipairs(hand) do
         local dup = G.cityNames[color] and G.cityNames[color][card.name]
-        if card.name ~= 'Secret Vault' and (not dup or hasQuarry) then
+        if card.name ~= 'Secret Vault'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and (not dup or hasQuarry) then
             local cost = card.cost
             if card.dtype == 'unique' and adjustedBuildCost then
                 cost = adjustedBuildCost(color, card.dtype, cost)
@@ -12844,6 +12904,7 @@ local function botCountFollowupBuilds(color, hand, chosenCard, goldLeft, buildsL
         if not sameObject
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and not duplicateBlocked
            and traderBuildAllowed then
             local cost = card.cost
@@ -12896,6 +12957,7 @@ local function botPickBuild(color, extraGold)
         local duplicateAllowed = hasQuarry
         local traderBuildAllowed = (not traderLockedToTrade) or card.dtype == 'trade'
         if card.name ~= 'Secret Vault'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local cost = card.cost
@@ -12913,11 +12975,12 @@ local function botPickBuild(color, extraGold)
                     score = BOT.scoreBuildCard(color, card, gold, {followup = followupBuilds})
                 end
 
-                if citySize + 1 >= threshold then
+                local add = (card.name == 'Monument') and 2 or 1
+                if citySize + add >= threshold then
                     score = score + 40
-                elseif citySize + 1 == threshold - 1 then
+                elseif citySize + add == threshold - 1 then
                     score = score + 16
-                elseif citySize + 1 == threshold - 2 then
+                elseif citySize + add == threshold - 2 then
                     score = score + 8
                 end
 
@@ -13001,6 +13064,7 @@ local function botPickCardinalBorrowBuild(color, extraGold)
         local duplicateAllowed = hasQuarry
         if card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not alreadyBuilt or duplicateAllowed) then
             local cost = card.cost
             if card.dtype == 'unique' then
@@ -13083,6 +13147,7 @@ local function botPickFrameworkBuild(color)
         if card.cost >= 4
            and card.name ~= 'Necropolis'
            and card.name ~= 'Secret Vault'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not alreadyBuilt or duplicateAllowed) then
             if not best or card.cost > best.faceValue then
                 best = {
@@ -13140,6 +13205,7 @@ local function botPickPreAbilityIncomeBuild(color)
         if card.dtype == boostType
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local cost = card.cost
@@ -13195,6 +13261,7 @@ local function botPickPreAbilityIncomeBuild(color)
         if card.name ~= candidate.name
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local otherCost = card.cost
@@ -13762,6 +13829,7 @@ local function botBuildGapStats(color)
         local traderBuildAllowed = (not traderLockedToTrade) or card.dtype == 'trade'
         if card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and traderBuildAllowed
            and (not duplicate or hasQuarry) then
             local cost = card.cost
@@ -13787,6 +13855,7 @@ local function botEstimateBuildValue(color, extraGold)
         local cost = card.cost
         if card.dtype == 'unique' then cost = adjustedBuildCost(color, card.dtype, cost) end
         if card.name ~= 'Secret Vault'
+           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
            and (not duplicate or hasQuarry)
            and cost <= gold and cost > best then
             best = cost
@@ -14595,8 +14664,11 @@ local function botBestDiplomatSwap(color)
                         local theirData = DISTRICT_DATA[theirName]
                         if theirData and theirName ~= 'Keep' and theirData[1] > myData[1]
                            and not (G.cityNames[color] and G.cityNames[color][theirName]) then
+                            local monumentOk = true
+                            if theirName == 'Monument' and (physicalCityCount(color) - 1) >= 5 then monumentOk = false end
+                            if myName == 'Monument' and (physicalCityCount(targetColor) - 1) >= 5 then monumentOk = false end
                             local diff = math.max(0, theirData[1] - myData[1])
-                            if diff <= (G.gold[color] or 0) then
+                            if monumentOk and diff <= (G.gold[color] or 0) then
                                 local score = botDistrictPressureScore(targetColor, theirName, theirData[1], theirData[2])
                                     - botDistrictPressureScore(color, myName, myData[1], myData[2]) * 0.6
                                     - diff * 2
@@ -15374,7 +15446,10 @@ local function botDoCharacterAbility(color, onDone)
                 end
             end
             local diff = (myDist and theirDist) and math.max(0, theirCost - myCost) or nil
-            if myDist and theirDist and diff ~= nil and theirCost > myCost and (G.gold[color] or 0) >= diff then
+            local monumentOk = true
+            if theirDist == 'Monument' and (physicalCityCount(color) - 1) >= 5 then monumentOk = false end
+            if myDist == 'Monument' and (physicalCityCount(dTarget) - 1) >= 5 then monumentOk = false end
+            if myDist and theirDist and diff ~= nil and theirCost > myCost and (G.gold[color] or 0) >= diff and monumentOk then
                 if diff > 0 then takeGold(color, diff); giveGold(dTarget, diff) end
                 local prevMyScore    = G.cityScore[color]  or 0
                 local prevTheirScore = G.cityScore[dTarget] or 0
