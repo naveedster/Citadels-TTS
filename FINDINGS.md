@@ -53,6 +53,12 @@ Checked against `main` and PRs #6–#15. All three bugs below are already on `ma
 - **Fix:** keep tracked gold, log both counts, and restore missing coins from the bowl.
 - **Check:** the harness moves Orange’s coins off the seat, recounts, and expects tracked gold to stay 4 with coins restored.
 
+### Reset Start logged 5 unique districts
+
+- **Source:** the unique-deck wait on this branch and on PR #6.
+- **Cause:** Start treated any non-empty unique deck as ready. After Reset #1 the returned cards were still arriving and merging, so Start counted the 5 cards already in the deck and left the other 25 at the anchor.
+- **Fix:** Start waits until all 30 unique cards are in the home deck, with a bounded timeout, then counts and deals. Stale wait callbacks are cancelled on the next reset or start, so the wait does not grow across cycles.
+
 ### Reset Start logged 0 unique districts
 
 - **Source:** the unique-deck rebuild on this branch and on PR #6.

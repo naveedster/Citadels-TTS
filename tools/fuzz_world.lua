@@ -137,6 +137,27 @@ local function makeObject(spec)
         dropFromHand(o)
         detachFromContainers(o)
         if o.type ~= 'Card' then return end
+        -- Unique cards return asynchronously, and a card that lands on a deck
+        -- merges a few frames later. Start must wait for the full set.
+        local isUniqueCard = DISTRICT_NAMES[o.name] and not STANDARD_COUNTS[o.name]
+        if isUniqueCard and o.arriving ~= 'landed' then
+            local home = {x=12, y=1, z=0}
+            local dx = o.pos.x - home.x
+            local dz = o.pos.z - home.z
+            if (dx * dx + dz * dz) <= 16 then
+                local dest = copyPos(o.pos)
+                o.pos = copyPos({x = dest.x + 8, y = dest.y, z = dest.z + 8})
+                o.arriving = true
+                local delay = 0.05 + ((waitSeq % 5) * 0.04)
+                Wait.time(function()
+                    if o.inDeck or o.inBag or o.heldBy then o.arriving = nil; return end
+                    o.arriving = 'landed'
+                    o.setPosition(dest)
+                    o.arriving = nil
+                end, delay)
+                return
+            end
+        end
         -- Simulate TTS physics merge when a district card lands on/under a deck.
         -- Unique cards prefer the unique home deck. The two anchors are close, so
         -- a unique card returned home must not fall into the district deck.
@@ -158,12 +179,20 @@ local function makeObject(spec)
                 local dx = o.pos.x - uniqueDeck.pos.x
                 local dz = o.pos.z - uniqueDeck.pos.z
                 if (dx * dx + dz * dz) <= 4 and math.abs(o.pos.y - uniqueDeck.pos.y) <= 2.5 then
-                    uniqueDeck.putObject(o)
+                    local deckGuid = uniqueDeck.guid
+                    Wait.time(function()
+                        local deck = byGuid[deckGuid]
+                        if deck and not o.inDeck and not o.inBag and not o.heldBy then
+                            deck.putObject(o)
+                        end
+                    end, 0.08)
                     return
                 end
             end
             local dd = byGuid['562430']
-            if dd and dd.contents then
+            -- Unique cards stay at the unique anchor. The two homes are close
+            -- enough that a unique card must not fall into the district deck.
+            if not isUnique and dd and dd.contents then
                 local dx = o.pos.x - dd.pos.x
                 local dz = o.pos.z - dd.pos.z
                 if (dx * dx + dz * dz) <= 4 and math.abs(o.pos.y - dd.pos.y) <= 2.5 then
@@ -267,6 +296,10 @@ local function makeObject(spec)
         card.heldBy = nil
         if params.position then card.setPosition(params.position) end
         if params.flip then card.flip() end
+        -- TTS destroys a deck when its last card is taken.
+        if (o.type == 'Deck' or o.type == 'DeckCustom') and o.contents and #o.contents == 0 then
+            o.destruct()
+        end
         return card
     end
     function o.putObject(card)
@@ -497,6 +530,7 @@ function World.flush(maxSteps)
     return true
 end
 
+function World.time() return now end
 function World.errors() return errors end
 function World.logs() return logs end
 function World.hands() return hands end

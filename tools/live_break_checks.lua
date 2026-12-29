@@ -332,7 +332,9 @@ do
                 end
             end
         end
-        -- Fresh game, then three reset/start cycles. TTS destroys the emptied unique deck.
+        -- Fresh game, then three reset/start cycles. Unique cards return asynchronously,
+        -- merges land a few frames later, and an emptied deck is destroyed.
+        local resetTimes = {}
         for pass = 1, 4 do
             onBtnStart({color = 'White', host = true})
             local fok, ferr = World.flush(40000)
@@ -345,8 +347,10 @@ do
             check('start ' .. pass .. ' does not leave Armory loose', not armoryLoose())
             if pass < 4 then
                 destroyEmptyUniqueDecks()
+                local resetStarted = World.time()
                 onBtnResetGame({color = 'White', host = true})
                 local rok, rerr = World.flush(40000)
+                resetTimes[pass] = World.time() - resetStarted
                 check('reset ' .. pass .. ' restores 54 basics and 30 uniques',
                     rok and districtCount() == 54 and uniqueCount() == 30
                         and #(World.hands().White or {}) == 0 and #(World.hands().Red or {}) == 0,
@@ -354,6 +358,9 @@ do
                 check('reset ' .. pass .. ' does not leave Armory loose', not armoryLoose())
             end
         end
+        check('reset time stays roughly constant',
+            resetTimes[1] and resetTimes[3] and resetTimes[3] <= resetTimes[1] + 1.0,
+            't1=' .. tostring(resetTimes[1]) .. ' t2=' .. tostring(resetTimes[2]) .. ' t3=' .. tostring(resetTimes[3]))
     end
 end
 
