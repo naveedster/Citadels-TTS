@@ -140,6 +140,20 @@ local discounted = adjustedBuildCost('Red', 'unique', 6)
 check('adjustedBuildCost Factory discount', discounted == 5, 'cost=' .. tostring(discounted))
 check('adjustedBuildCost never drops unique below 1', adjustedBuildCost('Red', 'unique', 1) == 1)
 
+-- Bots currently pass the already Factory-discounted gold cost. onDistrictBuilt
+-- must still charge the printed cost minus one, and score the printed cost.
+resetCity('Red')
+G.uniqueBuilt.Red.Factory = true
+G.gold.Red = 10
+built = build('Red', 'Basilica', 'unique', 3) -- discounted incoming cost
+check('Factory bot-style discounted input still builds', built == true)
+check('Factory does not double-discount Basilica gold', G.gold.Red == 7, 'gold=' .. tostring(G.gold.Red))
+check('Factory Basilica scores printed 4', G.cityScore.Red == 4, 'score=' .. tostring(G.cityScore.Red))
+check('Factory Basilica cityCosts stays 4', G.cityCosts.Red[1] == 4, 'cost=' .. tostring(G.cityCosts.Red[1]))
+
+check('Monument empty-hand +4 bonus removed', not src:find('Monument %(empty hand%)'))
+check('endGame has no Monument empty-hand award', not src:find("%+4  Monument"))
+
 if failures > 0 then
     io.stderr:write(failures .. ' unique-district check(s) failed\n')
     os.exit(1)

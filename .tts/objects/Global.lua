@@ -2742,7 +2742,7 @@ function buildUI()
           <VerticalLayout spacing="1" padding="0 0 0 0" childAlignment="UpperCenter"
                           flexibleWidth="1">
         <Toggle id="uq_Monument" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Monument (cost 4, unique): Cannot be built if you already have 5+ districts. Counts as 2 districts toward completing your city. Score +4 if hand empty.">Monument</Toggle>
+                tooltip="Monument (cost 4, unique): Cannot be built if you already have 5+ districts. Counts as 2 districts toward completing your city.">Monument</Toggle>
         <Toggle id="uq_Museum" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Museum (cost 4, unique): Once per turn, tuck a card under — score +1 per tucked card.">Museum</Toggle>
         <Toggle id="uq_Necropolis" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -10429,11 +10429,13 @@ function onDistrictBuilt(districtData)
     end
 
     -- Printed face value is used for cityScore / cityCosts / Basilica.
-    -- Factory, Framework, Necropolis, and Thieves' Den only change gold paid.
+    -- Always start from the card's printed cost so humans, bots, and resumed
+    -- Framework/Thieves' Den builds share one Factory discount path.
     local printedCost = cost
     local builtName = districtData.districtName or ''
     if builtName ~= '' and DISTRICT_DATA[builtName] then
         printedCost = DISTRICT_DATA[builtName][1]
+        cost = printedCost
     end
 
     -- Apply Factory cost reductions for unique districts.
@@ -10866,12 +10868,6 @@ function endGame()
         if ub['Museum'] then
             local mc = G.museumCards and G.museumCards[color] and #G.museumCards[color] or 0
             score=score+mc; table.insert(bonuses,'+'..mc..'  Museum ('..mc..' tucked cards)')
-        end
-
-        -- Monument: +4 if hand is empty
-        if ub['Monument'] then
-            local hand = Player[color] and Player[color].getHandObjects() or {}
-            if #hand==0 then score=score+4; table.insert(bonuses,'+4  Monument (empty hand)') end
         end
 
         -- Statue: +3 if this player holds the crown
