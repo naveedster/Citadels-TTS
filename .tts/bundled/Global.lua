@@ -2806,7 +2806,7 @@ function buildUI()
         <Toggle id="uq_Gold_Mine" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Gold Mine (cost 6, unique): When you choose Take Gold, gain 1 extra gold.">Gold Mine</Toggle>
         <Toggle id="uq_Great_Wall" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Great Wall (cost 6, unique): Warlord/Marshal pay +1 to destroy your districts.">Great Wall</Toggle>
+                tooltip="Great Wall (cost 6, unique): Rank 8 pays +1 gold to use its ability on any other district in your city.">Great Wall</Toggle>
         <Toggle id="uq_Haunted_Quarter" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Haunted Quarter (cost 2, unique): At game end, counts as any 1 district type. If counted as non-unique, it stops being unique.">Haunted Qtr</Toggle>
         <Toggle id="uq_Imperial_Treasury" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2814,7 +2814,7 @@ function buildUI()
         <Toggle id="uq_Ivory_Tower" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Ivory Tower (cost 5, unique): Score +5 if this is your only unique district. Haunted Quarter can count as non-unique.">Ivory Tower</Toggle>
         <Toggle id="uq_Keep" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Keep (cost 3, unique): Cannot be destroyed by Warlord or Marshal.">Keep</Toggle>
+                tooltip="Keep (cost 3, unique): Rank 8 (Warlord, Diplomat, Marshal) cannot use its ability on the Keep.">Keep</Toggle>
         <Toggle id="uq_Laboratory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Laboratory (cost 5, unique): Once per turn, discard a card to gain 2 gold.">Laboratory</Toggle>
         <Toggle id="uq_Library" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -5590,7 +5590,7 @@ local ABILITY_TOOLTIP = {
         ''},
     -- Rank 5
     [GUID and GUID.bishop]      = {
-        'Gain 1 gold for each religious (blue) district in your city. Your districts cannot be destroyed by rank 8 characters this round.',
+        'Gain 1 gold for each religious (blue) district in your city. Rank 8 cannot use its ability on your districts this round.',
         ''},
     [GUID and GUID.abbot]       = {
         'Gain gold and/or cards equal to your number of religious (blue) districts — you split the total however you like.',
@@ -5620,14 +5620,14 @@ local ABILITY_TOOLTIP = {
         ''},
     -- Rank 8
     [GUID and GUID.warlord]     = {
-        "Pay (cost - 1) gold to destroy any district in any city except the Bishop's. Gain 1g per military (red) district you own.",
+        "Pay 1 less than a district's building cost to destroy it, including in your own city. Cannot target a completed city, the Keep, or the Bishop. Great Wall and beautify raise the cost.",
         'Gain 1 gold per military (red) district in your city. (Use first button to destroy a district.)'},
     [GUID and GUID.diplomat]    = {
-        "Swap one of your built districts with one in another player's city. Pay the gold difference if theirs costs more. Gain 1g per military district.",
+        "Swap one of your districts for one in another player's incomplete city. Pay the cost difference if theirs is higher. Cannot take or give the Keep, create a duplicate, or target the Bishop.",
         'Gain 1 gold per military (red) district in your city.'},
     [GUID and GUID.marshal]     = {
         'Gain 1 gold per military (red) district in your city.',
-        "Seize any district costing 3 gold or less from another player's city — pay its build cost to that player."},
+        "Seize a district with building cost 3 or less from another player's incomplete city and pay that cost. Beautify counts; Great Wall adds +1 gold. Cannot seize the Keep or a duplicate."},
     -- Rank 9
     [GUID and GUID.queen]       = {
         'Gain 3 gold if you are seated directly next to the player who chose rank 4 (King/Emperor/Patrician) this round.',
@@ -5889,6 +5889,51 @@ end
 -- Check if a player has built a named unique district
 function hasUnique(color, name)
     return G.uniqueBuilt and G.uniqueBuilt[color] and G.uniqueBuilt[color][name]
+end
+
+-- Rank 8 helpers live on BOT so the main chunk stays under the 200-local limit.
+BOT = BOT or {}
+
+function BOT.rank8PrintedCost(distName)
+    local d = DISTRICT_DATA[distName]
+    return (d and d[1]) or 0
+end
+
+function BOT.rank8IsBeautified(color, distName)
+    return G.beautified and G.beautified[color] and G.beautified[color][distName] and true or false
+end
+
+-- Building cost including Artist beautify (+1). Great Wall is a separate surcharge.
+function BOT.rank8BuildingCost(color, distName)
+    local cost = BOT.rank8PrintedCost(distName)
+    if BOT.rank8IsBeautified(color, distName) then cost = cost + 1 end
+    return cost
+end
+
+-- Great Wall: rank 8 pays +1 to use its ability on any OTHER district in that city.
+function BOT.rank8GreatWallExtra(color, distName)
+    if distName ~= 'Great Wall' and hasUnique(color, 'Great Wall') then return 1 end
+    return 0
+end
+
+function BOT.rank8WarlordPay(ownerColor, distName)
+    local building = BOT.rank8BuildingCost(ownerColor, distName)
+    return math.max(0, building - 1) + BOT.rank8GreatWallExtra(ownerColor, distName)
+end
+
+function BOT.rank8DiplomatPay(dipColor, myDist, targetColor, theirDist)
+    local myCost = BOT.rank8BuildingCost(dipColor, myDist)
+    local theirCost = BOT.rank8BuildingCost(targetColor, theirDist)
+        + BOT.rank8GreatWallExtra(targetColor, theirDist)
+    return math.max(0, theirCost - myCost)
+end
+
+function BOT.rank8MarshalPay(ownerColor, distName)
+    return BOT.rank8BuildingCost(ownerColor, distName) + BOT.rank8GreatWallExtra(ownerColor, distName)
+end
+
+function BOT.rank8CityComplete(color)
+    return (G.citySize[color] or 0) >= cityThreshold()
 end
 
 -- Count unique districts in a player's city
@@ -7064,6 +7109,13 @@ function advanceTurn()
     -- Ping + glow at the active player's seat
     notifyTurnStart(e.color, e.guid)
 
+    -- Bishop protection is passive for the round once Bishop is revealed (p. 12).
+    -- If Bishop is bewitched, protection moves to the Witch when she resumes.
+    if e.guid == GUID.bishop and not isBewitched then
+        G.bishopColor = e.color
+        printToAll('⛪  '..e.color..' (Bishop): rank 8 cannot use its ability on these districts this round.', {0.5,0.7,1.0})
+    end
+
     -- Thief steal: happens when character is revealed
     if G.robbedChar == e.guid and G.thiefColor then
         local stolen = G.gold[e.color] or 0
@@ -7323,6 +7375,11 @@ function resumeWitchTurn(e)
     printToAll('🧙  Witch ('..G.witchColor..') now takes their turn as '..e.name..'!',{0.7,0.4,1.0})
     G.currentColor = G.witchColor
     G.currentChar  = e.guid    -- ensure bot sees the bewitched character's guid
+    -- Bewitched Bishop: rank 8 protection applies to the Witch's districts (p. 12).
+    if e.guid == GUID.bishop then
+        G.bishopColor = G.witchColor
+        printToAll('⛪  Witch ('..G.witchColor..') has Bishop protection from rank 8 this round.', {0.5,0.7,1.0})
+    end
     G.hasGathered  = true   -- Witch already gathered during her initial turn; no second gather in resume
     G.abilityUsed  = false
     G.buildCount   = 0
@@ -8887,16 +8944,16 @@ function handleRankPick(player, rank)
         if not wTarget then logTo(player.color,'Invalid selection.'); return end
         if wTarget == G.bishopColor then
             logTo(player.color,'Cannot target the Bishop\'s districts! Choose a different player.')
-            showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', true)
+            showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', false)
             return
         end
-        if hasUnique and hasUnique(wTarget,'Keep') then
-            logTo(player.color,wTarget.." has the Keep — their districts cannot be destroyed! Choose a different player.")
-            showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', true)
+        if BOT.rank8CityComplete(wTarget) then
+            logTo(player.color, wTarget.."'s city is complete — Warlord cannot destroy a district there!")
+            showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', false)
             return
         end
         G.destroyTarget = wTarget
-        -- Show target's city as named district buttons
+        -- Show target's city as named district buttons. Keep is immune; other districts stay legal.
         local districts = {}
         for name,_ in pairs(G.cityNames[wTarget] or {}) do
             if name ~= 'Keep' and findDistrictCardInCity(wTarget, name) then
@@ -8910,17 +8967,13 @@ function handleRankPick(player, rank)
         end
         G.warlordDistrictList = districts
         G.targeting = 'warlord_district'
-        local hasGreatWall = hasUnique and hasUnique(wTarget,'Great Wall')
-        local gwNote = hasGreatWall and ' (+2 Great Wall)' or ''
         setTargetPlayerPanelLayout('district', #districts)
         UI.setValue('txtTargetPrompt','WARLORD: Choose a district in '..wTarget.."'s city.")
         for i=1,8 do
             local bid = 'btnPick'..i
             if i <= #districts then
                 local dname = districts[i]
-                local ddata = DISTRICT_DATA[dname] or {0,'unknown'}
-                local baseCost = ddata[1]
-                local destroyCost = math.max(0, baseCost - 1 + (hasGreatWall and 2 or 0))
+                local destroyCost = BOT.rank8WarlordPay(wTarget, dname)
                 UI.setAttribute(bid,'active','true')
                 UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, 'Pay '..destroyCost..'g'))
                 UI.setAttribute(bid,'color','#FF6644')
@@ -8938,10 +8991,17 @@ function handleRankPick(player, rank)
         local distName  = distList[rank]
         if not wTarget or not distName then logTo(player.color,'Invalid selection.'); return end
         G.destroyTarget = nil; G.warlordDistrictList = nil
+        if distName == 'Keep' then
+            logTo(player.color,'WARLORD: The Keep cannot be destroyed by rank 8.')
+            return
+        end
+        if BOT.rank8CityComplete(wTarget) then
+            logTo(player.color, wTarget.."'s city is complete — Warlord cannot destroy a district there!")
+            return
+        end
         local ddata = DISTRICT_DATA[distName] or {0,'unknown'}
         local dCost = ddata[1]
-        local hasGreatWall = hasUnique and hasUnique(wTarget,'Great Wall')
-        local pay = math.max(0, dCost - 1 + (hasGreatWall and 2 or 0))
+        local pay = BOT.rank8WarlordPay(wTarget, distName)
         local districtCard = findDistrictCardInCity(wTarget, distName)
         if not districtCard then
             logTo(player.color,'Could not find a built '..distName..' in '..wTarget.."'s city.")
@@ -8958,7 +9018,9 @@ function handleRankPick(player, rank)
         discardToBottom(districtCard)
         hideTargetPanels()
         logTo(player.color,'WARLORD: Paid '..pay..'g. Destroyed '..distName..' in '..wTarget.."'s city.")
-        logTo(wTarget,'Warlord ('..player.color..') destroyed your '..distName..'.')
+        if wTarget ~= player.color then
+            logTo(wTarget,'Warlord ('..player.color..') destroyed your '..distName..'.')
+        end
         printToAll('⚔  Warlord ('..player.color..') destroys '..distName..' in '..wTarget.."'s city!",{1,0.5,0.3})
         announceScoreChange(wTarget, (G.cityScore[wTarget] or 0) - prevWarlordVictimScore, 'Warlord destroyed '..distName)
 
@@ -8976,15 +9038,15 @@ function handleRankPick(player, rank)
             showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
             return
         end
-        -- Build list of target's districts that cost ≤ 3, excluding Keep and districts
-        -- identical to ones already in the Marshal's own city
+        -- Build list of target's districts with building cost ≤ 3, excluding Keep
+        -- and districts identical to ones already in the Marshal's own city.
+        -- Beautify raises building cost; Great Wall is a payment surcharge only.
         local myCity    = G.cityNames[player.color] or {}
-        local hasGrtWall = hasUnique and hasUnique(mTarget, 'Great Wall')
         local eligible  = {}
         for name,_ in pairs(G.cityNames[mTarget] or {}) do
             local dd = DISTRICT_DATA[name]
-            if dd and dd[1] <= 3 then
-                -- Keep: immune to Marshal and Warlord
+            if dd and BOT.rank8BuildingCost(mTarget, name) <= 3 then
+                -- Keep: rank 8 cannot use its ability on the Keep
                 if name == 'Keep' then goto continue end
                 -- Cannot seize a district identical to one already in Marshal's city
                 if myCity[name] then goto continue end
@@ -8998,8 +9060,6 @@ function handleRankPick(player, rank)
             showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
             return
         end
-        -- Great Wall: each seized district costs +1g more
-        G.greatWallActive = hasGrtWall
         G.seizeTarget = mTarget
         G.marshalDistrictList = eligible
         G.targeting = 'marshal_district'
@@ -9009,8 +9069,7 @@ function handleRankPick(player, rank)
             local bid = 'btnPick'..i
             if i <= #eligible then
                 local dname = eligible[i]
-                local ddata = DISTRICT_DATA[dname] or {0,'unknown'}
-                local dcost = ddata[1] + (hasGrtWall and 1 or 0)
+                local dcost = BOT.rank8MarshalPay(mTarget, dname)
                 local canAfford = (G.gold[player.color] or 0) >= dcost
                 UI.setAttribute(bid,'active','true')
                 UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, 'Pay '..dcost..'g'..(canAfford and '' or ' ✗')))
@@ -9035,9 +9094,13 @@ function handleRankPick(player, rank)
         G.seizeTarget = nil; G.marshalDistrictList = nil
         local ddata    = DISTRICT_DATA[distName] or {0,'unknown'}
         local baseCost = ddata[1]
-        local cost     = baseCost + (G.greatWallActive and 1 or 0)
-        G.greatWallActive = nil
-        if baseCost > 3 then
+        local building = BOT.rank8BuildingCost(mTarget, distName)
+        local cost     = BOT.rank8MarshalPay(mTarget, distName)
+        if distName == 'Keep' then
+            logTo(player.color, 'MARSHAL: Rank 8 cannot seize the Keep!')
+            return
+        end
+        if building > 3 then
             logTo(player.color, distName..' costs more than 3 — Marshal cannot seize it!')
             return
         end
@@ -9045,14 +9108,16 @@ function handleRankPick(player, rank)
             logTo(player.color, 'Not enough gold to seize '..distName..' (need '..cost..'g, have '..(G.gold[player.color] or 0)..'g).')
             return
         end
-        -- Pay the district's build cost to the target player
+        -- Pay the district's building cost (plus Great Wall) to the target player
         if cost > 0 then takeGold(player.color, cost); giveGold(mTarget, cost) end
-        -- Remove district from source city, add to Marshal's city
+        -- Museum cards stay with the Museum; transfer before removal so they are not discarded.
+        if distName == 'Museum' then transferMuseumCards(mTarget, player.color) end
+        -- Remove district from source city, add to Marshal's city. Score uses printed cost.
         local dType = ddata[2] or 'unknown'
         local prevMarshalVictimScore = G.cityScore[mTarget] or 0
-        local beautifyCoinGuid = removeDistrictFromCity(mTarget, distName, cost, dType, true)
+        local beautifyCoinGuid = removeDistrictFromCity(mTarget, distName, baseCost, dType, true)
         addCityCompletion(player.color, distName)
-        G.cityScore[player.color] = (G.cityScore[player.color] or 0)+cost
+        G.cityScore[player.color] = (G.cityScore[player.color] or 0)+baseCost
         G.cityNames[player.color] = G.cityNames[player.color] or {}
         G.cityNames[player.color][distName] = true
         G.buildTypes[player.color] = G.buildTypes[player.color] or {}
@@ -9060,7 +9125,7 @@ function handleRankPick(player, rank)
         G.cityTypes[player.color] = G.cityTypes[player.color] or {}
         G.cityTypes[player.color][dType] = true
         G.cityCosts[player.color] = G.cityCosts[player.color] or {}
-        table.insert(G.cityCosts[player.color], cost)
+        table.insert(G.cityCosts[player.color], baseCost)
         if dType=='unique' and G.uniqueBuilt then
             G.uniqueBuilt[player.color] = G.uniqueBuilt[player.color] or {}
             G.uniqueBuilt[player.color][distName] = true
@@ -9069,8 +9134,6 @@ function handleRankPick(player, rank)
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
             transferBeautifyCoin(beautifyCoinGuid, player.color, distName)
         end
-        -- Museum: assigned cards follow the Museum to its new owner
-        if distName == 'Museum' then transferMuseumCards(mTarget, player.color) end
         -- Move the seized district into its exact city slot so it cannot stack on
         -- top of an existing built district by accident.
         local seizedCard = findDistrictCardInCity(mTarget, distName)
@@ -9080,7 +9143,7 @@ function handleRankPick(player, rank)
         logTo(mTarget,'Marshal ('..player.color..') seized your '..distName..' (cost '..cost..'g). You received '..cost..'g.')
         printToAll('🏇  Marshal ('..player.color..') seizes '..distName..' from '..mTarget..'!',{0.4,0.9,0.5})
         announceScoreChange(mTarget, (G.cityScore[mTarget] or 0) - prevMarshalVictimScore, 'Marshal seized '..distName)
-        announceScoreChange(player.color, cost, 'seized '..distName..' from '..mTarget)
+        announceScoreChange(player.color, baseCost + (beautifyCoinGuid and 1 or 0), 'seized '..distName..' from '..mTarget)
         checkCityCompletion(player.color)
 
     elseif mode == 'diplomat_target' then
@@ -9091,15 +9154,24 @@ function handleRankPick(player, rank)
             showPlayerPicker('DIPLOMAT: Swap a district with which player?','diplomat_target',true)
             return
         end
+        if BOT.rank8CityComplete(dTarget) then
+            logTo(player.color, dTarget.."'s city is complete — Diplomat cannot exchange for a district there!")
+            showPlayerPicker('DIPLOMAT: Swap a district with which player?','diplomat_target',true)
+            return
+        end
         G.diplomatTarget = dTarget
-        -- Show the Diplomat's own city as named buttons to pick their district
+        -- Show the Diplomat's own city as named buttons. Keep cannot be given away.
+        -- Diplomat may swap from a completed city.
         local myDistricts = {}
+        local theirCity = G.cityNames[dTarget] or {}
         for name,_ in pairs(G.cityNames[player.color] or {}) do
-            table.insert(myDistricts, name)
+            if name ~= 'Keep' and not theirCity[name] then
+                table.insert(myDistricts, name)
+            end
         end
         table.sort(myDistricts)
         if #myDistricts == 0 then
-            logTo(player.color,'You have no districts in your city to swap!'); return
+            logTo(player.color,'You have no districts you can give away (Keep is immune, and you cannot create a duplicate in their city)!'); return
         end
         G.diplomatMyList = myDistricts
         G.targeting = 'diplomat_mydistrict'
@@ -9109,9 +9181,9 @@ function handleRankPick(player, rank)
             local bid = 'btnPick'..i
             if i <= #myDistricts then
                 local dname = myDistricts[i]
-                local ddata = DISTRICT_DATA[dname] or {0,'unknown'}
+                local shown = BOT.rank8BuildingCost(player.color, dname)
                 UI.setAttribute(bid,'active','true')
-                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, ddata[1]..'g'))
+                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, shown..'g'))
                 UI.setAttribute(bid,'color','#DDDDDD')
                 UI.setAttribute(bid,'colors','#333355|#5566AA|#222233|#333355')
             else
@@ -9129,15 +9201,18 @@ function handleRankPick(player, rank)
             return
         end
         G.diplomatMyDistrict = myDistrict
-        -- Show the target's city as named buttons
+        -- Show the target's city as named buttons. Keep is immune; no duplicates.
         local dTarget = G.diplomatTarget
+        local myCity = G.cityNames[player.color] or {}
         local theirDistricts = {}
         for name,_ in pairs(G.cityNames[dTarget] or {}) do
-            table.insert(theirDistricts, name)
+            if name ~= 'Keep' and not myCity[name] then
+                table.insert(theirDistricts, name)
+            end
         end
         table.sort(theirDistricts)
         if #theirDistricts == 0 then
-            logTo(player.color,dTarget..' has no districts to swap!'); return
+            logTo(player.color,dTarget..' has no districts you can take (Keep is immune, and you cannot take a duplicate)!'); return
         end
         G.diplomatTheirList = theirDistricts
         G.targeting = 'diplomat_theirdistrict'
@@ -9147,9 +9222,10 @@ function handleRankPick(player, rank)
             local bid = 'btnPick'..i
             if i <= #theirDistricts then
                 local dname = theirDistricts[i]
-                local ddata = DISTRICT_DATA[dname] or {0,'unknown'}
+                local shown = BOT.rank8BuildingCost(dTarget, dname) + BOT.rank8GreatWallExtra(dTarget, dname)
+                local pay = BOT.rank8DiplomatPay(player.color, myDistrict, dTarget, dname)
                 UI.setAttribute(bid,'active','true')
-                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, ddata[1]..'g'))
+                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, shown..'g / pay '..pay..'g'))
                 UI.setAttribute(bid,'color','#DDDDDD')
                 UI.setAttribute(bid,'colors','#553333|#AA5566|#332222|#553333')
             else
@@ -9174,10 +9250,28 @@ function handleRankPick(player, rank)
         local theirData = DISTRICT_DATA[theirDistrict] or {0,'unknown'}
         local myCost    = myData[1];    local myType    = myData[2]
         local theirCost = theirData[1]; local theirType = theirData[2]
-        local diff = math.max(0, theirCost - myCost)
+        if BOT.rank8CityComplete(dTarget) then
+            logTo(player.color, dTarget.."'s city is complete — Diplomat cannot exchange for a district there!")
+            return
+        end
+        if myDistrict == 'Keep' or theirDistrict == 'Keep' then
+            logTo(player.color,'DIPLOMAT: Rank 8 cannot use its ability on the Keep.')
+            return
+        end
+        if (G.cityNames[player.color] or {})[theirDistrict] then
+            logTo(player.color,'DIPLOMAT: You already have '..theirDistrict..' — cannot take a duplicate.')
+            return
+        end
+        if (G.cityNames[dTarget] or {})[myDistrict] then
+            logTo(player.color,'DIPLOMAT: '..dTarget..' already has '..myDistrict..' — cannot give a duplicate.')
+            return
+        end
+        local myShown    = BOT.rank8BuildingCost(player.color, myDistrict)
+        local theirShown = BOT.rank8BuildingCost(dTarget, theirDistrict) + BOT.rank8GreatWallExtra(dTarget, theirDistrict)
+        local diff = BOT.rank8DiplomatPay(player.color, myDistrict, dTarget, theirDistrict)
 
         if (G.gold[player.color] or 0) < diff then
-            logTo(player.color,'DIPLOMAT: Need '..diff..'g to take '..theirDistrict..' (cost '..theirCost..') for your '..myDistrict..' (cost '..myCost..'). You only have '..(G.gold[player.color] or 0)..'g.')
+            logTo(player.color,'DIPLOMAT: Need '..diff..'g to take '..theirDistrict..' (cost '..theirShown..') for your '..myDistrict..' (cost '..myShown..'). You only have '..(G.gold[player.color] or 0)..'g.')
             return
         end
 
@@ -9203,6 +9297,10 @@ function handleRankPick(player, rank)
         local prevMyScore    = G.cityScore[player.color] or 0
         local prevTheirScore = G.cityScore[dTarget] or 0
 
+        -- Museum cards stay with the Museum; transfer before removal so they are not discarded.
+        if theirDistrict == 'Museum' then transferMuseumCards(dTarget, player.color) end
+        if myDistrict    == 'Museum' then transferMuseumCards(player.color, dTarget) end
+
         -- Remove each district from its current city but preserve any beautify marker so
         -- it can transfer with the district instead of returning to circulation.
         local myBeautifyCoin    = removeDistrictFromCity(player.color, myDistrict, myCost, myType, true)
@@ -9227,9 +9325,6 @@ function handleRankPick(player, rank)
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
             transferBeautifyCoin(theirBeautifyCoin, player.color, theirDistrict)
         end
-        if theirDistrict == 'Museum' then transferMuseumCards(dTarget, player.color) end
-        if myDistrict    == 'Museum' then transferMuseumCards(player.color, dTarget) end
-
         -- Add myDistrict to target's city
         G.cityNames[dTarget][myDistrict] = true
         G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + myCost
@@ -10256,7 +10351,7 @@ function onBtnAbility(player)
     elseif guid == GUID.warlord then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
         G.abilityUsed = true
-        showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', true)
+        showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', false)
 
     elseif guid == GUID.diplomat then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
@@ -15110,13 +15205,12 @@ local function botBestWarlordTarget(color)
     local best = nil
     local bestScore = 0
     for targetColor, city in pairs(G.cityNames or {}) do
-        if targetColor ~= color and targetColor ~= G.bishopColor and (G.citySize[targetColor] or 0) < cityThreshold() then
+        if targetColor ~= color and targetColor ~= G.bishopColor and not BOT.rank8CityComplete(targetColor) then
             for name, _ in pairs(city or {}) do
                 local d = DISTRICT_DATA[name]
                 local districtCard = findDistrictCardInCity(targetColor, name)
                 if d and districtCard and name ~= 'Keep' then
-                    local hasGreatWall = hasUnique and hasUnique(targetColor, 'Great Wall')
-                    local destroyCost = math.max(0, d[1] - 1 + (hasGreatWall and 2 or 0))
+                    local destroyCost = BOT.rank8WarlordPay(targetColor, name)
                     if destroyCost <= (G.gold[color] or 0) then
                         local score = botDistrictPressureScore(targetColor, name, d[1], d[2]) - destroyCost * 2
                         if score > bestScore then
@@ -15135,19 +15229,23 @@ local function botBestDiplomatSwap(color)
     local best = nil
     local bestScore = 0
     for targetColor, city in pairs(G.cityNames or {}) do
-        if targetColor ~= color and targetColor ~= G.bishopColor and next(city or {}) and next(G.cityNames[color] or {}) then
+        if targetColor ~= color and targetColor ~= G.bishopColor and not BOT.rank8CityComplete(targetColor)
+           and next(city or {}) and next(G.cityNames[color] or {}) then
             for myName, _ in pairs(G.cityNames[color] or {}) do
                 local myData = DISTRICT_DATA[myName]
-                if myData then
+                if myData and myName ~= 'Keep' and not (city and city[myName]) then
                     for theirName, _ in pairs(city or {}) do
                         local theirData = DISTRICT_DATA[theirName]
-                        if theirData and theirName ~= 'Keep' and theirData[1] > myData[1]
+                        if theirData and theirName ~= 'Keep'
                            and not (G.cityNames[color] and G.cityNames[color][theirName]) then
                             local monumentOk = true
                             if theirName == 'Monument' and (physicalCityCount(color) - 1) >= 5 then monumentOk = false end
                             if myName == 'Monument' and (physicalCityCount(targetColor) - 1) >= 5 then monumentOk = false end
-                            local diff = math.max(0, theirData[1] - myData[1])
-                            if monumentOk and diff <= (G.gold[color] or 0) then
+                            local myShown = BOT.rank8BuildingCost(color, myName)
+                            local theirShown = BOT.rank8BuildingCost(targetColor, theirName)
+                                + BOT.rank8GreatWallExtra(targetColor, theirName)
+                            local diff = BOT.rank8DiplomatPay(color, myName, targetColor, theirName)
+                            if monumentOk and theirShown > myShown and diff <= (G.gold[color] or 0) then
                                 local score = botDistrictPressureScore(targetColor, theirName, theirData[1], theirData[2])
                                     - botDistrictPressureScore(color, myName, myData[1], myData[2]) * 0.6
                                     - diff * 2
@@ -15174,15 +15272,17 @@ local function botBestMarshalTarget(color)
     local best = nil
     local bestScore = 0
     for targetColor, city in pairs(G.cityNames or {}) do
-        if targetColor ~= color and targetColor ~= G.bishopColor and (G.citySize[targetColor] or 0) < cityThreshold() then
+        if targetColor ~= color and targetColor ~= G.bishopColor and not BOT.rank8CityComplete(targetColor) then
             for name, _ in pairs(city or {}) do
                 local d = DISTRICT_DATA[name]
-                if d and name ~= 'Keep' and d[1] <= 3 and d[1] <= (G.gold[color] or 0)
+                local pay = d and BOT.rank8MarshalPay(targetColor, name) or 99
+                if d and name ~= 'Keep' and BOT.rank8BuildingCost(targetColor, name) <= 3
+                   and pay <= (G.gold[color] or 0)
                    and not (G.cityNames[color] and G.cityNames[color][name]) then
-                    local score = botDistrictPressureScore(targetColor, name, d[1], d[2]) - d[1] * 1.5
+                    local score = botDistrictPressureScore(targetColor, name, d[1], d[2]) - pay * 1.5
                     if score > bestScore then
                         bestScore = score
-                        best = {targetColor=targetColor, name=name, cost=d[1], dtype=d[2]}
+                        best = {targetColor=targetColor, name=name, cost=d[1], dtype=d[2], pay=pay}
                     end
                 end
             end
@@ -15907,31 +16007,41 @@ local function botDoCharacterAbility(color, onDone)
         -- Try to swap: give cheapest own district, take most expensive from biggest opponent
         local dTarget = botBiggestCity(color)
         local swapped = false
-        if dTarget and dTarget ~= G.bishopColor
+        if dTarget and dTarget ~= G.bishopColor and not BOT.rank8CityComplete(dTarget)
            and G.cityNames[color] and next(G.cityNames[color])
            and G.cityNames[dTarget] and next(G.cityNames[dTarget]) then
-            -- Cheapest district we own to give away
+            -- Cheapest legal district we own to give away (Keep is immune; no duplicates)
             local myDist, myCost, myType = nil, math.huge, nil
             for name,_ in pairs(G.cityNames[color]) do
                 local d = DISTRICT_DATA[name]
-                if d and d[1] < myCost then myCost=d[1]; myDist=name; myType=d[2] end
-            end
-            -- Most expensive district they own to take (skip Keep)
-            local theirDist, theirCost, theirType = nil, -1, nil
-            for name,_ in pairs(G.cityNames[dTarget]) do
-                if name ~= 'Keep' then
-                    local d = DISTRICT_DATA[name]
-                    if d and d[1] > theirCost then theirCost=d[1]; theirDist=name; theirType=d[2] end
+                if d and name ~= 'Keep' and not G.cityNames[dTarget][name]
+                   and BOT.rank8BuildingCost(color, name) < myCost then
+                    myCost=BOT.rank8BuildingCost(color, name); myDist=name; myType=d[2]
                 end
             end
-            local diff = (myDist and theirDist) and math.max(0, theirCost - myCost) or nil
+            -- Most expensive legal district they own to take (skip Keep and duplicates)
+            local theirDist, theirCost, theirType = nil, -1, nil
+            for name,_ in pairs(G.cityNames[dTarget]) do
+                if name ~= 'Keep' and not G.cityNames[color][name] then
+                    local d = DISTRICT_DATA[name]
+                    local shown = d and (BOT.rank8BuildingCost(dTarget, name) + BOT.rank8GreatWallExtra(dTarget, name)) or -1
+                    if d and shown > theirCost then theirCost=shown; theirDist=name; theirType=d[2] end
+                end
+            end
+            local printedMy = myDist and BOT.rank8PrintedCost(myDist) or nil
+            local printedTheir = theirDist and BOT.rank8PrintedCost(theirDist) or nil
+            local diff = (myDist and theirDist) and BOT.rank8DiplomatPay(color, myDist, dTarget, theirDist) or nil
             local monumentOk = true
             if theirDist == 'Monument' and (physicalCityCount(color) - 1) >= 5 then monumentOk = false end
             if myDist == 'Monument' and (physicalCityCount(dTarget) - 1) >= 5 then monumentOk = false end
             if myDist and theirDist and diff ~= nil and theirCost > myCost and (G.gold[color] or 0) >= diff and monumentOk then
+                myCost, theirCost = printedMy, printedTheir
                 if diff > 0 then takeGold(color, diff); giveGold(dTarget, diff) end
                 local prevMyScore    = G.cityScore[color]  or 0
                 local prevTheirScore = G.cityScore[dTarget] or 0
+                -- Museum cards stay with the Museum; transfer before removal so they are not discarded.
+                if theirDist == 'Museum' then transferMuseumCards(dTarget, color) end
+                if myDist    == 'Museum' then transferMuseumCards(color, dTarget) end
                 -- Remove each district from its owner, add to the other
                 local myBeautifyCoin    = removeDistrictFromCity(color,   myDist,    myCost,    myType, true)
                 local theirBeautifyCoin = removeDistrictFromCity(dTarget, theirDist, theirCost, theirType, true)
@@ -15972,9 +16082,6 @@ local function botDoCharacterAbility(color, onDone)
                     transferBeautifyCoin(myBeautifyCoin, dTarget, myDist)
                 end
                 printToAll('🤝  '..color..' (Bot/Diplomat) swaps '..myDist..' → '..theirDist..' with '..dTarget..'!',{0.4,0.9,0.9})
-                -- Museum keeps ownership of its tucked cards when it changes hands.
-                if theirDist == 'Museum' then transferMuseumCards(dTarget, color) end
-                if myDist    == 'Museum' then transferMuseumCards(color, dTarget) end
 
                 local myCard    = findDistrictCardInCity(color, myDist)
                 local theirCard = findDistrictCardInCity(dTarget, theirDist)
@@ -16004,21 +16111,24 @@ local function botDoCharacterAbility(color, onDone)
         local seized = false
         if mTarget and mTarget ~= G.bishopColor
            and (G.citySize[mTarget] or 0) < cityThreshold() then
-            local bestName, bestCost, bestType = nil, -1, nil
+            local bestName, bestCost, bestType, bestPay = nil, -1, nil, 0
             for name,_ in pairs(G.cityNames[mTarget] or {}) do
                 if name ~= 'Keep' then
                     local d = DISTRICT_DATA[name]
-                    -- Marshal can only seize districts with base cost ≤ 3
-                    if d and d[1] <= 3 and d[1] > bestCost
+                    -- Marshal can only seize districts with building cost ≤ 3 (beautify counts)
+                    if d and BOT.rank8BuildingCost(mTarget, name) <= 3 and d[1] > bestCost
                        and not (G.cityNames[color] and G.cityNames[color][name]) then
                         bestCost = d[1]; bestName = name; bestType = d[2]
+                        bestPay = BOT.rank8MarshalPay(mTarget, name)
                     end
                 end
             end
-            if bestName and (G.gold[color] or 0) >= bestCost then
+            if bestName and (G.gold[color] or 0) >= bestPay then
                 G.seizeUsed = true
-                if bestCost > 0 then takeGold(color, bestCost); giveGold(mTarget, bestCost) end
+                if bestPay > 0 then takeGold(color, bestPay); giveGold(mTarget, bestPay) end
                 local prevMarshalVictimScore = G.cityScore[mTarget] or 0
+                -- Museum cards stay with the Museum; transfer before removal so they are not discarded.
+                if bestName == 'Museum' then transferMuseumCards(mTarget, color) end
                 -- Capture the live district card before city-state removal so we can move
                 -- the physical card into the Marshal's city after ownership changes.
                 local seizedCard = findDistrictCardInCity(mTarget, bestName)
@@ -16044,11 +16154,9 @@ local function botDoCharacterAbility(color, onDone)
                     G.cityScore[color] = (G.cityScore[color] or 0) + 1
                     transferBeautifyCoin(beautifyCoinGuid, color, bestName)
                 end
-                -- Museum keeps its tucked cards when seized.
-                if bestName == 'Museum' then transferMuseumCards(mTarget, color) end
                 -- Move the seized district card into the Marshal's visible city row.
                 if seizedCard then moveDistrictCardToCity(color, bestName, seizedCard) end
-                logTo(mTarget, 'Marshal ('..color..') seized your '..bestName..' (paid '..bestCost..'g).')
+                logTo(mTarget, 'Marshal ('..color..') seized your '..bestName..' (paid '..bestPay..'g).')
                 announceScoreChange(mTarget, (G.cityScore[mTarget] or 0) - prevMarshalVictimScore, 'Marshal seized '..bestName)
                 announceScoreChange(color,   bestCost, 'seized '..bestName..' from '..mTarget)
                 checkCityCompletion(color)
