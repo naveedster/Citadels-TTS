@@ -4470,7 +4470,7 @@ function beginSelectionPhase()
     G.blackmailReal=nil; G.blackmailRealRank=nil; G.blackmailRealChar=nil; G.blackmailRealTokenGuid=nil
     G.spyData=nil;     G.artistBeautifyCount=0
     G.blackmailPending=nil; G.blackmailResolved=false
-    G.magistrateColor=nil; G.warrantedChar=nil; G.warrantBuilds={}
+    G.magistrateColor=nil; G.warrantedChar=nil; G.warrantBuilds={}; G.magistratePending=nil
     G.targeting=nil
 
     G.selectionOrder={}
@@ -5883,7 +5883,7 @@ local ABILITY_TOOLTIP = {
         'Gather first, then name a character rank to bewitch. Your turn pauses — you cannot build. When the bewitched character is called, they gather only (turn auto-ends). Then you resume as that character: use their abilities, build in your city with your gold.',
         ''},
     [GUID and GUID.magistrate]  = {
-        'Place a signed warrant on a character rank. If the warranted character builds a district this round, you may confiscate it for free.',
+        'Place 3 face-down warrants on character ranks. If the signed-warrant player pays to build, you may reveal it and confiscate that first paid district. They get their gold back. Framework, unpaid Necropolis, and a district you already own cannot be confiscated.',
         ''},
     -- Rank 2
     [GUID and GUID.thief]       = {
@@ -7025,6 +7025,7 @@ local function playerHasBuildOption(color)
     if (G.mustDiscard or 0) > 0 or (G.seerMustReturn or 0) > 0 then return false end
     if G.wizardPeeking or G.cardinalPendingBuild or G.cardinalCardTarget or G.cardinalBuildResuming then return false end
     if G.labPending or G.frameworkPendingBuild or G.necropolisMode or G.thievesDenPending or G.thievesDenPendingBuild then return false end
+    if G.magistratePending then return false end
     if G.currentChar == GUID.witch and not G.witchResuming then return false end
     if G.currentChar == GUID.navigator then return false end
 
@@ -7126,10 +7127,11 @@ local function tryAutoEndTurn(color)
     if not G.hasGathered then return false end
     if G.magicianSwapPending then return false end
     if blackmailResolutionPendingForColor(color) then return false end
-    if G.targeting or G.blackmailNeedsGather or G.blackmailRefusalPending then return false end
+    if G.targeting or G.blackmailNeedsGather or G.blackmailRefusalPending or G.magistratePending then return false end
     if (G.mustDiscard or 0) > 0 or (G.seerMustReturn or 0) > 0 then return false end
     if G.wizardPeeking or G.cardinalPendingBuild or G.cardinalCardTarget or G.cardinalBuildResuming then return false end
     if G.labPending or G.frameworkPendingBuild or G.necropolisMode or G.thievesDenPending or G.thievesDenPendingBuild then return false end
+    if G.magistratePending then return false end
     if uiButtonIsActive('btnAbility') or uiButtonIsActive('btnAbility2') then return false end
     if playerHasInteractiveDistrictAbility(color) then return false end
     if playerHasBuildOption(color) then return false end
@@ -7419,16 +7421,10 @@ function advanceTurn()
         end
     end
 
-    -- Magistrate warrant reveal: when the warranted character's rank is called, flip the
-    -- signed warrant face-up (to decorated side = {0,0,180}).
-    -- Blank warrants on other characters are flipped to show they are blank.
-    if G.warrantedChar and e.guid == G.warrantedChar then
-        local signedWarrant = obj(GUID.warrant1)
-        if signedWarrant then
-            pcall(function() signedWarrant.setRotation({0, 0, 0}) end)
-            printToAll('📜  Warrant revealed! '..e.name..' ('..e.color..') was the Magistrate\'s target!',{1,0.9,0.4})
-        end
-    end
+    -- Magistrate warrants stay face-down when the warranted rank is called.
+    -- The signed warrant is revealed only if that player pays to build and the
+    -- Magistrate chooses to confiscate (rulebook p. 10). A robbed target still
+    -- takes their turn; a killed rank 1 cannot share the cast with Magistrate.
 
     -- Blackmailer threat: mark pending; the second block below prints the warning and sets UI.
     if G.blackmailTargets and G.blackmailTargets[e.guid] then
@@ -8074,6 +8070,10 @@ function onBtnEnd(player)
     if not player or player.color ~= G.currentColor then return end
     if G.turnAdvancePending or G.roundEnding then return end
     if not G.hasGathered then logTo(player.color,'You must gather resources first!'); return end
+    if G.magistratePending then
+        logTo(player.color, 'Wait for the Magistrate to reveal or leave the warrant face-down.')
+        return
+    end
     if requireBlackmailResolved(player.color, 'ending your turn') then return end
     if (G.mustDiscard or 0) > 0 then
         logTo(player.color, 'You must return '..G.mustDiscard..' card(s) to the district deck first — drag them face-down onto the deck.')
@@ -8287,6 +8287,11 @@ function showTypePicker(prompt, mode)
 end
 
 function onTargetCancel(player)
+    if G.magistratePending and G.targeting == 'magistrate_confiscate' then
+        if player.color ~= G.magistrateColor then return end
+        magistrateResolveConfiscation(false)
+        return
+    end
     if player.color ~= G.currentColor then return end
     local wasCardinalPick = (G.targeting == 'cardinal_target' or G.targeting == 'cardinal_card_pick')
     local wasTheaterPick = (G.targeting == 'theater_char_target' or G.targeting == 'theater_char_mychoice')
@@ -8495,9 +8500,14 @@ end
 
 -- Shared rank pick handler
 function handleRankPick(player, rank)
-    if player.color ~= G.currentColor then return end
     local mode = G.targeting
     if not mode then return end
+    -- Magistrate confiscation happens on another player's turn.
+    if mode == 'magistrate_confiscate' then
+        if player.color ~= G.magistrateColor then return end
+    elseif player.color ~= G.currentColor then
+        return
+    end
     hideTargetPanels()
 
     local target = G.gameCast[rank]
@@ -8898,6 +8908,11 @@ function handleRankPick(player, rank)
             showRankPicker('MAGISTRATE: Place BLANK warrant #1 on which rank?', 'magistrate_blank1')
             return
         end
+        if not G.gameCast[rank] then
+            logTo(player.color,'No character at rank '..rank..' — warrants must be placed on character cards.')
+            showRankPicker('MAGISTRATE: Place BLANK warrant #1 on which rank?', 'magistrate_blank1')
+            return
+        end
         G.warrantBlankRanks = G.warrantBlankRanks or {}
         G.warrantBlankRanks[1] = rank
         logTo(player.color, 'MAGISTRATE: Blank warrant #1 on rank '..rank..'. Now choose rank for blank warrant #2.')
@@ -8917,6 +8932,11 @@ function handleRankPick(player, rank)
                 showRankPicker('MAGISTRATE: Place BLANK warrant #2 on which rank?', 'magistrate_blank2')
                 return
             end
+        end
+        if not G.gameCast[rank] then
+            logTo(player.color,'No character at rank '..rank..' — warrants must be placed on character cards.')
+            showRankPicker('MAGISTRATE: Place BLANK warrant #2 on which rank?', 'magistrate_blank2')
+            return
         end
         G.warrantBlankRanks[2] = rank
 
@@ -8973,6 +8993,14 @@ function handleRankPick(player, rank)
         logTo(player.color, 'MAGISTRATE: All 3 warrants shuffled face-down and placed. Only you know which rank bears the signed warrant (rank '..G.warrantedRank..').')
         printToAll('📜  Magistrate ('..player.color..') has placed 3 warrant tokens face-down on character ranks.',{0.9,0.8,0.5})
         -- NOTE: signed warrant rank deliberately NOT logged publicly — that would spoil the bluff
+
+    elseif mode == 'magistrate_confiscate' then
+        if rank == 1 then
+            magistrateResolveConfiscation(true)
+        else
+            magistrateResolveConfiscation(false)
+        end
+        return
 
     elseif mode == 'wizard_target' then
         local wTarget = G.targetPlayerList and G.targetPlayerList[rank]
@@ -10300,7 +10328,7 @@ function onBtnAbility(player)
     elseif guid == GUID.magistrate then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
         G.abilityUsed = true
-        showRankPicker('MAGISTRATE: Place REAL warrant on which rank?', 'magistrate_warrant')
+        showRankPicker('MAGISTRATE: Place the SIGNED warrant on which rank? Blanks go on two other ranks. Warrants stay face-down until you confiscate a paid build.', 'magistrate_warrant')
 
     -- ── Rank 2 ──
     elseif guid == GUID.thief then
@@ -10918,9 +10946,20 @@ function onChat(message, player)
         return false
     end
     if msg == '!pass' then
+        if G.magistratePending then
+            if color ~= G.magistrateColor then logTo(color,'Only the Magistrate can leave the warrant face-down.'); return false end
+            magistrateResolveConfiscation(false)
+            return false
+        end
         if not G.blackmailRefusalPending then return true end
         if color ~= G.blackmailerColor then return true end
         blackmailerPass()
+        return false
+    end
+    if msg == '!seize' or msg == '!confiscate' then
+        if not G.magistratePending then logTo(color,'No Magistrate confiscation pending.'); return false end
+        if color ~= G.magistrateColor then logTo(color,'Only the Magistrate can confiscate.'); return false end
+        magistrateResolveConfiscation(true)
         return false
     end
 
@@ -11007,8 +11046,237 @@ end
 --  DISTRICT BUILDING
 -- ============================================================
 
+-- Magistrate helpers are globals so the main chunk stays under the 200-local limit.
+function magistrateWarrantOnCurrentRank()
+    local guid = G.currentChar
+    local tokenGuid = guid and CHAR_TOKEN and CHAR_TOKEN[guid]
+    local tok = tokenGuid and obj(tokenGuid)
+    if not tok then return false end
+    local tp = tok.getPosition()
+    for _, wguid in ipairs({GUID.warrant1, GUID.warrant2, GUID.warrant3}) do
+        local w = obj(wguid)
+        if w then
+            local wp = w.getPosition()
+            if math.abs((wp.x or 0) - (tp.x or 0)) < 3.2 and math.abs((wp.z or 0) - (tp.z or 0)) < 3.2 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function magistratePrintedValue(distName, fallback)
+    if distName and distName ~= '' and DISTRICT_DATA and DISTRICT_DATA[distName] then
+        return DISTRICT_DATA[distName][1] or fallback or 0
+    end
+    return fallback or 0
+end
+
+function magistrateBuildWasPaid(cost, thievesPaid)
+    if G.frameworkMode or G.necropolisMode then return false end
+    if thievesPaid then return true end
+    return (cost or 0) > 0
+end
+
+function magistrateHasIdentical(magistrateColor, distName)
+    if not magistrateColor or not distName or distName == '' then return false end
+    return G.cityNames and G.cityNames[magistrateColor] and G.cityNames[magistrateColor][distName] and true or false
+end
+
+function showMagistrateConfiscatePicker(pending)
+    G.targeting = 'magistrate_confiscate'
+    setTargetPlayerPanelLayout('compact', 2)
+    local label = (pending and pending.distName ~= '' and pending.distName) or 'that district'
+    UI.setValue('txtTargetPrompt', 'MAGISTRATE: '..(pending and pending.color or '?')..' paid to build '..label..'. Reveal the signed warrant?')
+    UI.setAttribute('btnPick1','active','true')
+    UI.setAttribute('btnPick1','text','⚖️  Reveal & confiscate')
+    UI.setAttribute('btnPick1','color','#FFD700')
+    UI.setAttribute('btnPick1','colors','#664400|#AA7700|#443300|#664400')
+    UI.setAttribute('btnPick2','active','true')
+    UI.setAttribute('btnPick2','text','Leave warrant face-down')
+    UI.setAttribute('btnPick2','color','white')
+    UI.setAttribute('btnPick2','colors','#333355|#5566AA|#222233|#333355')
+    for i = 3, 8 do
+        UI.setAttribute('btnPick'..i,'active','false')
+    end
+    UI.setAttribute('pnlTarget','active','false')
+    UI.setAttribute('pnlTargetPlayer','active','true')
+    btn('btnAbility', false); btn('btnAbility2', false)
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
+end
+
+function magistrateApplyConfiscation(pending)
+    local color = pending.color
+    local magistrateColor = pending.magistrateColor
+    local distName = pending.distName or ''
+    local dtype = pending.dtype or 'unique'
+    local cost = pending.cost or 0
+    local face = magistratePrintedValue(distName, pending.scoreValue or cost)
+    giveGold(color, cost)
+    addCityCompletion(magistrateColor, distName)
+    G.cityScore[magistrateColor] = (G.cityScore[magistrateColor] or 0) + face
+    G.buildTypes[magistrateColor] = G.buildTypes[magistrateColor] or {}
+    G.buildTypes[magistrateColor][dtype] = (G.buildTypes[magistrateColor][dtype] or 0) + 1
+    G.cityTypes[magistrateColor] = G.cityTypes[magistrateColor] or {}
+    G.cityTypes[magistrateColor][dtype] = true
+    G.cityCosts[magistrateColor] = G.cityCosts[magistrateColor] or {}
+    table.insert(G.cityCosts[magistrateColor], face)
+    G.cityNames[magistrateColor] = G.cityNames[magistrateColor] or {}
+    if distName ~= '' then
+        G.cityNames[magistrateColor][distName] = true
+    end
+    if dtype == 'unique' and distName ~= '' then
+        G.uniqueBuilt[magistrateColor] = G.uniqueBuilt[magistrateColor] or {}
+        G.uniqueBuilt[magistrateColor][distName] = true
+    end
+    local signedWarrant = obj(GUID.warrant1)
+    if signedWarrant then
+        pcall(function() signedWarrant.setRotation({0, 0, 0}) end)
+    end
+    local bPos = PLAYER_POS[color]
+    if bPos and distName ~= '' then
+        local searchRadius = 25
+        for _, o in ipairs(getAllObjects()) do
+            pcall(function()
+                if o.getName() == distName then
+                    local op = o.getPosition()
+                    if math.sqrt((op.x-bPos.x)^2+(op.z-bPos.z)^2) < searchRadius then
+                        moveDistrictCardToCity(magistrateColor, distName, o)
+                    end
+                end
+            end)
+        end
+    end
+    G.magistrateConfiscating = { from=color, to=magistrateColor, cost=cost, dtype=dtype, face=face }
+    printToAll('⚖️  Magistrate ('..magistrateColor..') reveals the signed warrant and CONFISCATES '..distName..' from '..color..'!',{1,0.85,0.2})
+    if pending.thievesPaid then
+        logTo(color, 'Your '..distName..' was confiscated. Gold spent is refunded; discarded cards are not.')
+    else
+        logTo(color, 'Your '..distName..' was confiscated by the Magistrate! Gold refunded.')
+    end
+    logTo(magistrateColor, 'MAGISTRATE: Confiscated '..distName..' (face '..face..', paid '..cost..'g, '..dtype..'). Added to your city for free.')
+    announceScoreChange(magistrateColor, face, 'Magistrate confiscated '..distName)
+    chargeTax(magistrateColor)
+    checkCityCompletion(magistrateColor)
+    if distName == 'Stables' and not pending.isFree then
+        G.buildCount = pending.buildCountBeforeAttempt or 0
+        logTo(color, 'STABLES: Magistrate confiscation did not use up one of your builds this turn.')
+    end
+    refreshUniqueAbilityButton(color)
+    refreshUniqueAbilityButton(magistrateColor)
+    updateGoldUI()
+    scheduleAutoEndTurnCheck(color, 0.2)
+end
+
+function finishPaidDistrictBuild(pending)
+    local color = pending.color
+    local cost = pending.cost or 0
+    local dtype = pending.dtype or 'unique'
+    local distName = pending.distName or ''
+    local scoreValue = pending.scoreValue or cost
+    local districtData = pending.districtData or {}
+    if G.currentChar == GUID.alchemist and color == G.currentColor then
+        G.alchemistGold = (G.alchemistGold or 0) + cost
+    end
+    chargeTax(color)
+    addCityCompletion(color, distName)
+    G.cityScore[color] = (G.cityScore[color] or 0) + scoreValue
+    if scoreValue > 0 then
+        local label = (distName and distName ~= '') and distName or (dtype..' district')
+        announceScoreChange(color, scoreValue, 'built '..label)
+    end
+    G.cityTypes[color] = G.cityTypes[color] or {}
+    G.cityTypes[color][dtype] = true
+    if distName and distName ~= '' then
+        G.cityNames = G.cityNames or {}
+        G.cityNames[color] = G.cityNames[color] or {}
+        G.cityNames[color][distName] = true
+    end
+    G.buildTypes[color] = G.buildTypes[color] or {}
+    G.buildTypes[color][dtype] = (G.buildTypes[color][dtype] or 0) + 1
+    G.cityCosts[color] = G.cityCosts[color] or {}
+    table.insert(G.cityCosts[color], scoreValue)
+    if dtype == 'unique' and distName ~= '' then
+        onUniqueDistrictBuilt(color, distName, cost)
+    end
+    if color == G.currentColor then
+        applyOnBuildPassives(color, cost, dtype)
+    end
+    debugLog(color..' built '..dtype..' district (cost '..cost..'). City: '..G.citySize[color]..'/'..cityThreshold())
+    if color == G.currentColor then refreshUniqueAbilityButton(color) end
+    updateGoldUI()
+    checkCityCompletion(color)
+    scheduleAutoEndTurnCheck(color, 0.2)
+    return true
+end
+
+function magistrateResolveConfiscation(doConfiscate)
+    local pending = G.magistratePending
+    if not pending then return false end
+    G.magistratePending = nil
+    hideTargetPanels()
+    if doConfiscate then
+        magistrateApplyConfiscation(pending)
+        return true
+    end
+    printToAll('📜  Magistrate leaves the warrant face-down.', {0.85,0.8,0.55})
+    logTo(pending.magistrateColor, 'MAGISTRATE: You left the warrant face-down. '..(pending.distName or 'The district')..' stays with '..pending.color..'.')
+    return finishPaidDistrictBuild(pending)
+end
+
+function magistrateBotShouldConfiscate(magistrateColor, pending)
+    if not pending then return false end
+    if magistrateHasIdentical(magistrateColor, pending.distName) then return false end
+    local face = magistratePrintedValue(pending.distName, pending.scoreValue or pending.cost or 0)
+    local mySize = G.citySize[magistrateColor] or 0
+    local theirSize = G.citySize[pending.color] or 0
+    local threshold = cityThreshold()
+    local score = face * 1.6
+    if mySize + 1 >= threshold then score = score + 10 end
+    if theirSize + 1 >= threshold then score = score + 8 end
+    if face >= 5 then score = score + 3 end
+    local diff = (BOT and BOT.difficultyOf and BOT.difficultyOf(magistrateColor)) or 'normal'
+    if diff == 'easy' then
+        return math.random() < 0.45 or score >= 12
+    elseif diff == 'hard' then
+        return score >= 6
+    end
+    return score >= 8 or math.random() < 0.25
+end
+
+function magistrateOfferConfiscation(pending)
+    G.magistratePending = pending
+    local mag = pending.magistrateColor
+    logTo(mag, 'MAGISTRATE: '..pending.color..' paid to build '..(pending.distName ~= '' and pending.distName or 'a district')..'. Reveal the signed warrant to confiscate, or leave it face-down. Buttons, or type !seize / !pass.')
+    logTo(pending.color, 'A warrant may apply to this paid build. Waiting for the Magistrate.')
+    if isBot and isBot(mag) then
+        local function decide()
+            if not G.magistratePending then return end
+            local take = magistrateBotShouldConfiscate(mag, G.magistratePending)
+            if BOT and BOT.debug then
+                BOT.debug(mag, 'magistrate confiscate', {name = take and 'seize' or 'pass', score = take and 1 or 0, reason = 'public district value'})
+            end
+            magistrateResolveConfiscation(take)
+        end
+        if BOT and BOT.instant then
+            decide()
+        else
+            local delay = (BOT and BOT.thinkDelay and BOT.thinkDelay(mag, 0.6)) or 0.8
+            Wait.time(decide, delay)
+        end
+    else
+        showMagistrateConfiscatePicker(pending)
+    end
+    return true
+end
+
 function onDistrictBuilt(districtData)
     local color=districtData.color; local cost=districtData.cost or 0; local dtype=districtData.districtType or 'unique'
+
+    if G.magistratePending then
+        logTo(color, 'Wait for the Magistrate to reveal or leave the warrant face-down.')
+        return false
+    end
 
     -- Only the active player can build during the TURN phase
     if G.phase ~= 'TURN' then
@@ -11094,8 +11362,10 @@ function onDistrictBuilt(districtData)
     -- Thieves' Den discount: player discarded cards to reduce the GOLD PAID,
     -- but the district still scores its full face value.
     local scoreValue = printedCost   -- face value used for cityScore / cityCosts
+    local thievesPaid = false
     if (G.thievesDenDiscount or 0) > 0 then
         local disc = G.thievesDenDiscount
+        thievesPaid = true
         cost = math.max(0, cost - disc)   -- reduced gold payment only
         G.thievesDenDiscount = 0
         logTo(color, "THIEVES' DEN discount applied: -"..disc..'g → cost now '..cost..'g.')
@@ -11236,115 +11506,48 @@ function onDistrictBuilt(districtData)
 
     takeGold(color, cost)
 
-    -- Magistrate confiscation: if this is the warranted character's FIRST build, confiscate it
+    -- Magistrate: first PAID build by the signed-warrant character may be confiscated.
+    -- Unpaid Framework / Necropolis builds do not spend the warrant window (p. 15).
     if G.warrantedChar and G.currentChar == G.warrantedChar
-       and not (G.warrantBuilds and G.warrantBuilds[color]) then
+       and not (G.warrantBuilds and G.warrantBuilds[color])
+       and magistrateBuildWasPaid(cost, thievesPaid) then
+        G.warrantBuilds = G.warrantBuilds or {}
         G.warrantBuilds[color] = true
         local magistrateColor = G.magistrateColor
-        if magistrateColor and magistrateColor ~= color then
+        if magistrateColor and magistrateColor ~= color
+           and not magistrateHasIdentical(magistrateColor, distName) then
             -- Monument still cannot enter a city that already has 5+ districts.
             if distName == 'Monument' and monumentBlockedForCity(magistrateColor) then
                 logTo(magistrateColor, 'MONUMENT: You already have 5 or more districts, so you cannot confiscate the Monument.')
                 logTo(color, 'The Magistrate could not confiscate Monument (5-district limit). You keep it.')
             else
-            -- Refund the builder's gold
-            giveGold(color, cost)
-            -- Magistrate builds it for free — add to their city instead
-            addCityCompletion(magistrateColor, distName)
-            G.cityScore[magistrateColor] = (G.cityScore[magistrateColor] or 0) + cost
-            G.buildTypes[magistrateColor] = G.buildTypes[magistrateColor] or {}
-            G.buildTypes[magistrateColor][dtype] = (G.buildTypes[magistrateColor][dtype] or 0) + 1
-            -- Also track in cityNames / uniqueBuilt so scoring/duplicate checks work
-            G.cityNames[magistrateColor] = G.cityNames[magistrateColor] or {}
-            G.cityNames[magistrateColor][distName] = true
-            if dtype == 'unique' then
-                G.uniqueBuilt[magistrateColor] = G.uniqueBuilt[magistrateColor] or {}
-                G.uniqueBuilt[magistrateColor][distName] = true
-            end
-            -- Move the district card physically to the Magistrate's city area
-            local mPos = PLAYER_POS[magistrateColor]
-            local bPos = PLAYER_POS[color]
-            if mPos and bPos and distName ~= '' then
-                -- Find the card near the builder's area (it was just dropped there)
-                local searchRadius = 25
-                for _, o in ipairs(getAllObjects()) do
-                    pcall(function()
-                        if o.getName() == distName then
-                            local op = o.getPosition()
-                            if math.sqrt((op.x-bPos.x)^2+(op.z-bPos.z)^2) < searchRadius then
-                                moveDistrictCardToCity(magistrateColor, distName, o)
-                            end
-                        end
-                    end)
-                end
-            end
-            G.magistrateConfiscating = { from=color, to=magistrateColor, cost=cost, dtype=dtype }
-            printToAll('⚖️  Magistrate ('..magistrateColor..') CONFISCATES '..distName..' from '..color..'!',{1,0.85,0.2})
-            logTo(color, 'Your '..distName..' was confiscated by the Magistrate! Gold refunded.')
-            logTo(magistrateColor, 'MAGISTRATE: Confiscated '..distName..' (cost '..cost..'g, '..dtype..'). Added to your city for free!')
-            announceScoreChange(magistrateColor, cost, 'Magistrate confiscated '..distName)
-            -- The Magistrate is the player who ultimately built the confiscated district.
-            chargeTax(magistrateColor)
-            checkCityCompletion(magistrateColor)
-            if distName == 'Stables' and not isFree then
-                G.buildCount = buildCountBeforeAttempt
-                logTo(color, 'STABLES: Magistrate confiscation did not use up one of your builds this turn.')
-            end
-            refreshUniqueAbilityButton(color)
-            scheduleAutoEndTurnCheck(color, 0.2)
-            -- Don't count this toward the builder's city — return early
-            return true
+                magistrateOfferConfiscation({
+                    color = color,
+                    magistrateColor = magistrateColor,
+                    cost = cost,
+                    dtype = dtype,
+                    distName = distName,
+                    scoreValue = scoreValue,
+                    isFree = isFree,
+                    buildCountBeforeAttempt = buildCountBeforeAttempt,
+                    thievesPaid = thievesPaid,
+                    districtData = districtData,
+                })
+                return true
             end
         end
+        if magistrateColor and magistrateHasIdentical(magistrateColor, distName) then
+            logTo(magistrateColor, 'MAGISTRATE: You already have '..distName..' — you cannot confiscate it. The warrant stays face-down.')
+        end
     end
-    if G.warrantedChar and G.currentChar == G.warrantedChar then
-        G.warrantBuilds = G.warrantBuilds or {}
-        G.warrantBuilds[color] = true  -- mark first build done; no more confiscation
-    end
-    if G.currentChar == GUID.alchemist and color == G.currentColor then
-        G.alchemistGold = (G.alchemistGold or 0) + cost
-    end
-    -- Property tax: 1g from builder to Tax Collector's token after every build
-    chargeTax(color)
-
-    addCityCompletion(color, distName)
-    G.cityScore[color] = (G.cityScore[color] or 0) + scoreValue   -- face value, not discounted
-    if scoreValue > 0 then
-        local label = (distName and distName ~= '') and distName or (dtype..' district')
-        announceScoreChange(color, scoreValue, 'built '..label)
-    end
-    G.cityTypes[color][dtype] = true
-    -- Track name for duplicate prevention
-    if distName and distName ~= '' then
-        G.cityNames = G.cityNames or {}
-        G.cityNames[color] = G.cityNames[color] or {}
-        G.cityNames[color][distName] = true
-    end
-    G.buildTypes[color] = G.buildTypes[color] or {}
-    G.buildTypes[color][dtype] = (G.buildTypes[color][dtype] or 0) + 1
-
-    -- Track face value for Basilica scoring (not the discounted gold paid)
-    G.cityCosts[color] = G.cityCosts[color] or {}
-    table.insert(G.cityCosts[color], scoreValue)
-
-    -- Unique district: register name and trigger instant effects
-    local distName = districtData.districtName or ''
-    if dtype == 'unique' and distName ~= '' then
-        onUniqueDistrictBuilt(color, distName, cost)
-    end
-
-    -- On-build passives (Poor House) — run AFTER uniqueBuilt is updated
-    if color == G.currentColor then
-        applyOnBuildPassives(color, cost, dtype)
-    end
-
-    debugLog(color..' built '..dtype..' district (cost '..cost..'). City: '..G.citySize[color]..'/'..cityThreshold())
-    -- Refresh the District Ability button immediately so newly built uniques are usable at once
-    if color == G.currentColor then refreshUniqueAbilityButton(color) end
-    updateGoldUI()
-    checkCityCompletion(color)
-    scheduleAutoEndTurnCheck(color, 0.2)
-    return true
+    return finishPaidDistrictBuild({
+        color = color,
+        cost = cost,
+        dtype = dtype,
+        distName = distName,
+        scoreValue = scoreValue,
+        districtData = districtData,
+    })
 end
 
 function checkCityCompletion(color)
@@ -11830,6 +12033,7 @@ function onObjectDrop(player_color, dropped_object)
         -- If a borrow/intercept picker is active, ignore table-drop events for this card
         -- to prevent the face-up card settling on the table from triggering a second build.
         if G.cardinalPendingBuild or G.cardinalCardTarget or G.cardinalBuildResuming then return end
+        if G.magistratePending then return end
         -- Card was already built by the Cardinal borrow flow — ignore all future drops for it
         if G.cardinalBuiltGuids and G.cardinalBuiltGuids[dropped_object.getGUID()] then return end
         -- Tucked Museum cards cannot be built — they are permanently assigned to the Museum
@@ -12135,7 +12339,8 @@ function onObjectDrop(player_color, dropped_object)
             if not G.cardinalPendingBuild
                and not G.frameworkPendingBuild
                and not G.necropolisPendingBuild
-               and not G.thievesDenPendingBuild then
+               and not G.thievesDenPendingBuild
+               and not G.magistratePending then
                 dropped_object.flip()
             end
         end
@@ -12721,6 +12926,12 @@ function BOT.scoreBuildCard(color, card, gold, extra)
     end
     if extra.followup then score = score + extra.followup * 5 end
     if cost and gold and cost == gold and (card.cost or 0) >= 5 then score = score - 0.6 end
+    -- Public warrant tokens: if this revealed character has a face-down warrant and
+    -- has not paid to build yet, prefer a cheaper first district.
+    if (G.buildCount or 0) == 0 and G.currentChar and magistrateWarrantOnCurrentRank
+       and magistrateWarrantOnCurrentRank() then
+        score = score - math.max(0, (card.cost or 0) - 2) * 0.7
+    end
     return score, cost
 end
 
@@ -13026,6 +13237,9 @@ local function onTurnTimerExpired(token, context, color)
         G.mustDiscardShuffle = false
         G.seerMustReturn = 0
         G.targeting = nil
+        if G.magistratePending then
+            magistrateResolveConfiscation(false)
+        end
         pcall(function()
             UI.setAttribute('pnlTarget', 'active', 'false')
             UI.setAttribute('pnlTargetPlayer', 'active', 'false')
@@ -14049,6 +14263,10 @@ local function botEndTurn(color)
     if G.phase ~= 'TURN' then return end
     if color ~= G.currentColor then return end
     if G.turnAdvancePending or G.roundEnding then return end
+    if G.magistratePending then
+        Wait.time(function() botEndTurn(color) end, 0.4)
+        return
+    end
     -- Alchemist refund
     if G.currentChar == GUID.alchemist and (G.alchemistGold or 0) > 0 then
         giveGold(color, G.alchemistGold)
@@ -14138,9 +14356,22 @@ local function botExecuteCardinalBorrowBuild(color, build, onDone)
                 logTo(color,'[BOT] Cardinal borrow build failed.')
             end
 
-            if onDone then onDone(result) end
+            magistrateAfterBuild(result, onDone)
         end, 0.4)
     end, 0.3)
+end
+
+function magistrateAfterBuild(result, onDone)
+    if result and G.magistratePending then
+        Wait.condition(function()
+            if onDone then onDone(true) end
+        end, function() return G.magistratePending == nil end, 45, function()
+            if G.magistratePending then magistrateResolveConfiscation(false) end
+            if onDone then onDone(true) end
+        end)
+        return
+    end
+    if onDone then onDone(result) end
 end
 
 local function botExecuteBuild(color, build, onDone)
@@ -14216,7 +14447,7 @@ local function botExecuteBuild(color, build, onDone)
             if not result and build.useFramework then
                 logTo(color, '[BOT] Framework build failed.')
             end
-            if onDone then onDone(result) end
+            magistrateAfterBuild(result, onDone)
         end, 0.4)
     end, 0.3)
 end
