@@ -4145,9 +4145,9 @@ end
 -- ============================================================
 
 function recountPhysicalGold()
-    -- Physically count Gold coins near each player's area and correct G.gold if drifted.
-    -- Beautify coins placed on district cards sit within the player's radius but are NOT
-    -- spendable gold — subtract them from the count before comparing.
+    -- G.gold is the spendable total. A short physical count means coins moved,
+    -- stacked, or left the seat radius — restore the coins and keep the tracked
+    -- value. Do not silently zero a player because the table scan found none.
     for _, color in ipairs(G.players or {}) do
         if color and color ~= '' then
         local p = PLAYER_POS[color]
@@ -4163,11 +4163,13 @@ function recountPhysicalGold()
                     end
                 end)
             end
-            -- Beautify markers are renamed away from "Gold", so only spendable coins are counted here.
-            local beautifyCoins = 0
-            if count ~= (G.gold[color] or 0) then
-                debugLog('Gold recount: '..color..' logged='..tostring(G.gold[color])..' physical='..count..' (excl. '..beautifyCoins..' beautify coins) → corrected.')
-                G.gold[color] = count
+            local tracked = G.gold[color] or 0
+            if count ~= tracked then
+                debugLog('Gold recount: '..color..' logged='..tostring(tracked)..' physical='..count..' — keeping tracked gold.')
+                log('Gold recount: '..color..' tracked '..tracked..'g, table '..count..'g. Keeping tracked gold.')
+                if count < tracked then
+                    takeFromBowl({x=p.x, y=p.y, z=p.z-4}, tracked - count)
+                end
             end
         end
         end -- if color
