@@ -1311,9 +1311,9 @@ end
 local function chargeTax(taxPayerColor)
     if not G.taxInCast then return end                       -- TC not in this game's cast
     local tcColor = G.taxCollectorColor                      -- nil if TC not chosen/alive this round
-    -- The Tax Collector PLAYER never pays their own tax, regardless of which character
-    -- they are currently acting as (rules: "after any other PLAYER builds a district").
-    if taxPayerColor == tcColor then return end
+    -- The Tax Collector is not charged a tax during the Tax Collector's own turn.
+    -- In 2- and 3-player games the same player still pays when building as their other character.
+    if G.currentChar == GUID.taxcollector and taxPayerColor == G.currentColor then return end
     -- Check gold AFTER the build cost was already deducted — if they have none left, no tax
     if (G.gold[taxPayerColor] or 0) <= 0 then return end
     -- Deduct 1g from player's tracked gold
@@ -1385,7 +1385,20 @@ local function resolveCast()
         end
         -- Rank 9: required for 3p/8p regardless of toggle; otherwise respect G.includeRank9
         local r9 = s.rank9
-        if r9 and (REQUIRES_5P[r9] and n<5) then r9=nil end -- Queen needs 5+
+        if r9 and (REQUIRES_5P[r9] and n<5) then
+            -- Queen cannot be used with fewer than 5 players; 3-4p Queen scenarios
+            -- replace her with Artist or Tax Collector (rulebook p. 9).
+            local pool={}
+            for _,g in ipairs(RANKS[9]) do
+                if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+            end
+            if #pool>0 then
+                r9 = pool[math.random(#pool)]
+                log('Queen cannot be used with '..n..' players — Rank 9 replaced with '..(CHAR_NAME[r9] or '?')..'.')
+            else
+                r9=nil
+            end
+        end
         local forceRank9 = (n==3 or n==8)
         if forceRank9 then
             -- Must have rank 9; use scenario's if valid, else pick random
@@ -3972,7 +3985,11 @@ function startGame()
     Wait.time(function()
         local dd = findDistrictDeck()
         if dd then dd.shuffle() end
-        Wait.time(function() dealDistrictCards(4) end, 0.5)
+        Wait.time(function()
+            dealDistrictCards(4)
+            -- Selection starts only after starting hands are dealt (rulebook p. 3, 8).
+            Wait.time(beginSelectionPhase, 1.5)
+        end, 0.5)
     end, uniqueDelay + #G.players * 1.5)
 
     -- Hide setup panel during game
@@ -3995,7 +4012,6 @@ function startGame()
     })
     MusicPlayer.play()
 
-    Wait.time(beginSelectionPhase, 1.5)
 end
 
 function dealDistrictCards(count)
@@ -5280,7 +5296,7 @@ end
 
 local function richestPlayer(excludeColor)
     -- Returns the player (other than excludeColor) with the most gold.
-    -- In a tie, returns the first one found in turn order.
+    -- In a tie, returns the first one found in seat order.
     local best, bestG = nil, -1
     for _, c in ipairs(G.players) do
         if c ~= excludeColor and (G.gold[c] or 0) > bestG then
@@ -5288,6 +5304,19 @@ local function richestPlayer(excludeColor)
         end
     end
     return best, bestG
+end
+
+function richestPlayersTied(excludeColor)
+    -- All opponents tied for the most gold. Used when Abbot must choose among tied leaders.
+    local _, bestG = richestPlayer(excludeColor)
+    local tied = {}
+    if bestG == nil or bestG < 0 then return tied, bestG end
+    for _, c in ipairs(G.players or {}) do
+        if c ~= excludeColor and (G.gold[c] or 0) == bestG then
+            table.insert(tied, c)
+        end
+    end
+    return tied, bestG
 end
 
 local function countDistrictType(color, dtype)
@@ -5322,7 +5351,7 @@ local ABILITY_LABEL = {
     [GUID and GUID.spy]         = {'Spy (count district type, gain cards)',''},
     [GUID and GUID.blackmailer] = {'Threaten rank (pay or be exposed)',''},
     -- Rank 3
-    [GUID and GUID.magician]    = {'Swap hands with a player','Discard cards, draw same amount'},
+    [GUID and GUID.magician]    = {'Swap hands with a player','Discard cards, then Draw replacements'},
     [GUID and GUID.wizard]      = {"Look at a player's hand, keep 1",''},
     [GUID and GUID.seer]        = {'Take 1 random card from each player',''},
     -- Rank 4
@@ -5336,7 +5365,7 @@ local ABILITY_LABEL = {
     -- Rank 6
     [GUID and GUID.merchant]    = {'Gain 1g per trade district + bonus 1g',''},
     [GUID and GUID.alchemist]   = {'Refund all gold spent to build at end of turn',''},
-    [GUID and GUID.trader]      = {'Gain 1g per trade district (build any amount)',''},
+    [GUID and GUID.trader]      = {'Gain 1g per trade district (trade builds ignore limit)',''},
     -- Rank 7
     [GUID and GUID.architect]   = {'Draw 2 cards (build up to 3 districts)',''},
     [GUID and GUID.navigator]   = {'Take 4 Gold','Draw 4 Cards'},
@@ -5389,7 +5418,7 @@ local ABILITY_TOOLTIP = {
         'Take the crown — you choose turn order next round. Gain 1 gold for each noble (yellow) district in your city.',
         ''},
     [GUID and GUID.emperor]     = {
-        'Give the crown to any other player. Take 1 gold OR 1 random card from that player as payment. Gain 1g per noble district.',
+        'Give the crown to a different player (not yourself, not the current holder). Take 1 gold OR 1 random district card from that player. Gain 1g per noble district.',
         ''},
     [GUID and GUID.patrician]   = {
         'Take the crown — you choose turn order next round. Draw 1 card for each noble (yellow) district in your city.',
@@ -5412,7 +5441,7 @@ local ABILITY_TOOLTIP = {
         'All gold you spend building districts this turn is fully refunded at End Turn. Activate this ability before building.',
         ''},
     [GUID and GUID.trader]      = {
-        'Gain 1 gold per trade (green) district. You may build any number of districts this turn (unlimited build limit).',
+        'Gain 1 gold per trade (green) district. Trade districts do not count toward your build limit; you may still build 1 non-trade district.',
         ''},
     -- Rank 7
     [GUID and GUID.architect]   = {
@@ -5436,13 +5465,13 @@ local ABILITY_TOOLTIP = {
         "Seize any district costing 3 gold or less from another player's city — pay its build cost to that player."},
     -- Rank 9
     [GUID and GUID.queen]       = {
-        'Gain 3 gold if you are seated directly next to the player who chose rank 4 (King/Emperor/Patrician) this round.',
+        'Gain 3 gold if seated next to the player who revealed rank 4. If that character was killed, the 3 gold is paid when the card is revealed at the end of the round.',
         ''},
     [GUID and GUID.artist]      = {
         'Spend 1 gold to place a beauty token on any district in your city. Each beautified district scores +1 point at game end. (Max 2 per turn.)',
         ''},
     [GUID and GUID.taxcollector]= {
-        'Collect all accumulated tax gold from the tax plate. Tax gold is added to the plate (1g) whenever any player other than you builds a district.',
+        'Collect all accumulated tax gold from the tax plate. After a district is built, 1g goes on the plate unless the builder is acting as Tax Collector. In 2-3 player games you still pay tax on your other character\'s turn.',
         ''},
 }
 
@@ -5973,13 +6002,52 @@ local function transferBeautifyCoin(coinGuid, toColor, distName)
     syncBeautifyCoin(toColor, distName, 0.8)
 end
 
+function cityDistrictCount(color, distName)
+    local n = G.cityNames and G.cityNames[color] and G.cityNames[color][distName]
+    if n == true then return 1 end
+    return tonumber(n) or 0
+end
+
+function cityAddDistrictName(color, distName)
+    if not distName or distName == '' then return end
+    G.cityNames = G.cityNames or {}
+    G.cityNames[color] = G.cityNames[color] or {}
+    G.cityNames[color][distName] = cityDistrictCount(color, distName) + 1
+end
+
+function cityRemoveDistrictName(color, distName)
+    if not distName or distName == '' then return false end
+    G.cityNames = G.cityNames or {}
+    G.cityNames[color] = G.cityNames[color] or {}
+    local n = cityDistrictCount(color, distName)
+    if n <= 0 then return false end
+    if n <= 1 then
+        G.cityNames[color][distName] = nil
+    else
+        G.cityNames[color][distName] = n - 1
+    end
+    return true
+end
+
+function bumpBeautifiedCityCost(color, distName)
+    local base = DISTRICT_DATA[distName] and DISTRICT_DATA[distName][1]
+    if not base then return end
+    G.cityCosts = G.cityCosts or {}
+    G.cityCosts[color] = G.cityCosts[color] or {}
+    for i, c in ipairs(G.cityCosts[color]) do
+        if c == base then
+            G.cityCosts[color][i] = base + 1
+            return
+        end
+    end
+end
+
 local function removeDistrictFromCity(color, distName, dCost, dType, preserveBeautify)
     G.cityNames[color] = G.cityNames[color] or {}
-    if not G.cityNames[color][distName] then
+    if not cityRemoveDistrictName(color, distName) then
         debugLog('removeDistrictFromCity skipped for '..tostring(color)..' / '..tostring(distName)..' because it is not recorded in that city.')
         return nil
     end
-    G.cityNames[color][distName] = nil
     removeCityCompletion(color, distName)
     -- Remove base cost from score
     G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - dCost)
@@ -5998,10 +6066,16 @@ local function removeDistrictFromCity(color, distName, dCost, dType, preserveBea
             releaseBeautifyCoin(beautifyCoinGuid)
         end
     end
-    -- Remove from cityCosts list (used by Basilica odd-cost scoring)
+    -- Remove from cityCosts list (used by Basilica odd-cost scoring).
+    -- Beautified districts store baseCost+1, so try the recorded cost and ±1.
     if G.cityCosts and G.cityCosts[color] then
-        for i, c in ipairs(G.cityCosts[color]) do
-            if c == dCost then table.remove(G.cityCosts[color], i); break end
+        local candidates = {dCost, (dCost or 0) + 1, math.max(0, (dCost or 0) - 1)}
+        local removedCost = false
+        for _, want in ipairs(candidates) do
+            if removedCost then break end
+            for i, c in ipairs(G.cityCosts[color]) do
+                if c == want then table.remove(G.cityCosts[color], i); removedCost = true; break end
+            end
         end
     end
     -- Update district-type tracking
@@ -6273,8 +6347,7 @@ function onBtnDistrictArmory(player)
     if not hasUnique(color,'Armory') then return end
     if G.armoryUsed then logTo(color,'Armory already used this turn!'); return end
     G.armoryUsed = true
-    G.cityNames[color] = G.cityNames[color] or {}
-    G.cityNames[color]['Armory'] = nil
+    cityRemoveDistrictName(color, 'Armory')
     removeCityCompletion(color, 'Armory')
     G.cityScore[color] = math.max(0,(G.cityScore[color] or 0)-3)
     G.buildTypes[color] = G.buildTypes[color] or {}
@@ -6771,6 +6844,20 @@ function advanceTurn()
     local card = obj(e.guid)
     if card then pcall(function() card.setRotation({0,0,0}) end) end
 
+    -- Bishop protection is passive for the round once Bishop is revealed, unless bewitched.
+    if e.guid == GUID.bishop and not isBewitched then
+        G.bishopColor = e.color
+    end
+    -- Bewitched King / Patrician still take the crown (rulebook p. 10, 12).
+    if isBewitched and (e.guid == GUID.king or e.guid == GUID.patrician) then
+        for i,c in ipairs(G.players) do
+            if c == e.color then G.crownIndex = i; break end
+        end
+        G.crownMovedThisRound = true
+        moveCrown(e.color); setCrownUI()
+        printToAll(e.color..' ('..e.name..') is bewitched but still takes the crown!',{1,0.9,0.4})
+    end
+
     -- Bob the token
     local tokenGuid = CHAR_TOKEN[e.guid]
     if tokenGuid then
@@ -6814,6 +6901,7 @@ function advanceTurn()
                     if moved >= stolen then break end
                     pcall(function()
                         if o.getName() == 'Gold' then
+                            if G.lockedCoins and G.lockedCoins[o.getGUID()] then return end
                             local p = o.getPosition()
                             if math.sqrt((p.x-tp.x)^2+(p.z-tp.z)^2) <= radius then
                                 liftThenPlace(o, {x=pp.x+(math.random()-0.5)*1.5,y=pp.y,z=pp.z-4+(math.random()-0.5)*1.5}, moved*0.08)
@@ -6948,7 +7036,7 @@ function onBtnGold(player)
         UI.setAttribute('btnAbility','tooltip','Pay half your gold to the Blackmailer. Threat removed, identity secret.')
         btn('btnAbility', true)
         UI.setAttribute('btnAbility2','text','✋  Refuse Blackmail')
-        UI.setAttribute('btnAbility2','tooltip','Refuse payment — Blackmailer reveals your character, but you keep your gold.')
+        UI.setAttribute('btnAbility2','tooltip','Refuse payment. The Blackmailer may reveal your marker; if it is the Flowered Lace, they take ALL your gold.')
         btn('btnAbility2', true)
         logTo(player.color, 'Resources gathered. Now choose: Pay ('..half..'g) or Refuse the blackmail.')
         setStatus('Resources gathered. Resolve blackmail:\nPay or Refuse, then use ability and build.')
@@ -7012,7 +7100,7 @@ function onBtnDraw(player)
         UI.setAttribute('btnAbility','tooltip','Pay half your gold to the Blackmailer. Threat removed, identity secret.')
         btn('btnAbility', true)
         UI.setAttribute('btnAbility2','text','✋  Refuse Blackmail')
-        UI.setAttribute('btnAbility2','tooltip','Refuse payment — Blackmailer reveals your character, but you keep your gold.')
+        UI.setAttribute('btnAbility2','tooltip','Refuse payment. The Blackmailer may reveal your marker; if it is the Flowered Lace, they take ALL your gold.')
         btn('btnAbility2', true)
         logTo(player.color, 'Resources gathered. Now choose: Pay ('..half..'g) or Refuse the blackmail.')
         setStatus('Resources gathered. Resolve blackmail:\nPay or Refuse, then use ability and build.')
@@ -7118,11 +7206,16 @@ function resumeWitchTurn(e)
         UI.setAttribute('btnAbility','tooltip','Pay half your gold to the Blackmailer. Threat removed.')
         btn('btnAbility', true)
         UI.setAttribute('btnAbility2','text','✋  Refuse Blackmail')
-        UI.setAttribute('btnAbility2','tooltip','Refuse — Blackmailer reveals the Marshal\'s identity, but you keep your gold.')
+        UI.setAttribute('btnAbility2','tooltip','Refuse payment. The Blackmailer may reveal your marker; if it is the Flowered Lace, they take ALL your gold.')
         btn('btnAbility2', true)
         G.blackmailResolved = false
         logTo(G.witchColor, '⚠️  The bewitched character was threatened! Resolve the blackmail: Pay ('..half..'g) or Refuse, then use '..e.name.."'s ability and build.")
         setStatus('Resolve blackmail: Pay or Refuse,\nthen use ability and build.')
+    end
+
+    -- Bewitched Bishop: rank 8 may hit the Bishop's districts, but not the Witch's.
+    if e.guid == GUID.bishop then
+        G.bishopColor = G.witchColor
     end
 
     G.bewitchedChar = nil  -- clear so witch's own end-turn goes normally
@@ -7462,6 +7555,10 @@ function onBtnEnd(player)
     if not player or player.color ~= G.currentColor then return end
     if G.turnAdvancePending or G.roundEnding then return end
     if not G.hasGathered then logTo(player.color,'You must gather resources first!'); return end
+    if G.currentChar == GUID.witch and not G.witchResuming and not G.abilityUsed then
+        logTo(player.color, 'Witch must bewitch a character before ending the initial turn.')
+        return
+    end
     if requireBlackmailResolved(player.color, 'ending your turn') then return end
     if (G.mustDiscard or 0) > 0 then
         logTo(player.color, 'You must return '..G.mustDiscard..' card(s) to the district deck first — drag them face-down onto the deck.')
@@ -7471,6 +7568,14 @@ function onBtnEnd(player)
     if (G.seerMustReturn or 0) > 0 then
         logTo(player.color, 'SEER: You must return '..G.seerMustReturn..' more card(s) to other players first — drag a card to each player\'s area.')
         return
+    end
+
+    -- Park / Poor House resolve at actual turn end. Witch's initial turn is on hold,
+    -- so those effects wait until she resumes (or skip if she never resumes).
+    -- Poor House (+1g at 0g) runs BEFORE the Alchemist refund (rulebook p. 15).
+    local bewitchedGatherOnly = (G.bewitchedChar and G.currentChar == G.bewitchedChar)
+    if not (G.currentChar == GUID.witch and not G.witchResuming) and not bewitchedGatherOnly then
+        applyEndOfTurnUniques(player.color)
     end
 
     -- Alchemist refund
@@ -7494,9 +7599,6 @@ function onBtnEnd(player)
     btn('btnGold',false); btn('btnDraw',false); btn('btnEnd',false)
     btn('btnAbility',false); btn('btnAbility2',false)
     btn('btnUniqueAbility',false); btn('btnDistrictLab',false); btn('btnDistrictMuseum',false); btn('btnDistrictArmory',false)
-
-    -- Park: if hand is empty at end of turn, draw 2
-    applyEndOfTurnUniques(player.color)
 
     returnSpyCards()
     returnWizardCards(player.color)
@@ -7611,12 +7713,14 @@ function hideTargetPanels()
 end
 
 -- Rebuild the player target panel dynamically based on current players
-function showPlayerPicker(prompt, mode, excludeSelf)
+function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
     G.targeting = mode
     -- Build the player list
     G.targetPlayerList = {}
     for _, c in ipairs(G.players) do
-        if not (excludeSelf and c == G.currentColor) then
+        local skipSelf = excludeSelf and c == G.currentColor
+        local skipOther = excludeColor and c == excludeColor
+        if not skipSelf and not skipOther then
             table.insert(G.targetPlayerList, c)
         end
     end
@@ -7675,7 +7779,13 @@ function showTypePicker(prompt, mode)
 end
 
 function onTargetCancel(player)
-    if player.color ~= G.currentColor then return end
+    if G.targeting == 'blackmail_reveal' then
+        if player.color ~= G.blackmailerColor then return end
+    elseif G.targeting == 'emperor_heir' then
+        return -- crown gift is mandatory
+    elseif player.color ~= G.currentColor then
+        return
+    end
     local wasCardinalPick = (G.targeting == 'cardinal_target' or G.targeting == 'cardinal_card_pick')
     local wasTheaterPick = (G.targeting == 'theater_char_target' or G.targeting == 'theater_char_mychoice')
     hideTargetPanels()
@@ -7883,12 +7993,55 @@ end
 
 -- Shared rank pick handler
 function handleRankPick(player, rank)
-    if player.color ~= G.currentColor then return end
     local mode = G.targeting
     if not mode then return end
+    -- Blackmailer reveal and killed-Emperor crown gift happen off the current player's turn.
+    if mode == 'blackmail_reveal' then
+        if player.color ~= G.blackmailerColor then return end
+    elseif mode == 'emperor_heir' then
+        if player.color ~= G.emperorHeirColor then return end
+    elseif player.color ~= G.currentColor then
+        return
+    end
     hideTargetPanels()
 
     local target = G.gameCast[rank]
+
+    if mode == 'blackmail_reveal' then
+        if rank == 1 then
+            blackmailerReveal(player.color)
+        else
+            blackmailerPass()
+        end
+        return
+    elseif mode == 'emperor_heir' then
+        local heir = G.targetPlayerList and G.targetPlayerList[rank]
+        if not heir or heir == G.emperorHeirColor or heir == (G.players and G.players[G.crownIndex]) then
+            logTo(player.color, 'EMPEROR: Give the crown to a different player, not yourself and not the current holder.')
+            showPlayerPicker('EMPEROR (killed): Give crown to which player?', 'emperor_heir', false, G.players[G.crownIndex])
+            G.targeting = 'emperor_heir'
+            return
+        end
+        for i,c in ipairs(G.players) do
+            if c == heir then G.crownIndex = i; break end
+        end
+        G.crownMovedThisRound = true
+        moveCrown(heir); setCrownUI()
+        printToAll('👑  Killed Emperor ('..G.emperorHeirColor..') gives the crown to '..heir..'.', {1,0.9,0.4})
+        G.emperorHeirColor = nil
+        if finishEndRound then finishEndRound() end
+        return
+    elseif mode == 'abbot_richest' then
+        local chosen = G.targetPlayerList and G.targetPlayerList[rank]
+        if not chosen then logTo(player.color, 'Invalid selection.'); return end
+        G.abbotRichUsed = true
+        takeGold(chosen, 1)
+        giveGold(player.color, 1)
+        logTo(player.color, 'ABBOT: Received 1g from '..chosen..' (tied richest player).')
+        logTo(chosen, 'Abbot ('..player.color..') collected 1g from you (tied richest player).')
+        refreshCharacterAbilityButtons(player.color)
+        return
+    end
 
     if mode == 'kill' then
         if rank == 1 then
@@ -8527,6 +8680,11 @@ function handleRankPick(player, rank)
         -- rank buttons repurposed as player index
         local empTarget = G.targetPlayerList and G.targetPlayerList[rank]
         if not empTarget then logTo(player.color,'Invalid selection.'); return end
+        if empTarget == player.color or empTarget == (G.players and G.players[G.crownIndex]) then
+            logTo(player.color, 'EMPEROR: Give the crown to a different player, not yourself and not the current holder.')
+            showPlayerPicker('EMPEROR: Give crown to which player?', 'emperor_target', true, G.players[G.crownIndex])
+            return
+        end
         G.emperorTarget = empTarget
         -- Show two clearly named buttons instead of rank numbers
         G.targeting = 'emperor_resource'
@@ -8566,8 +8724,15 @@ function handleRankPick(player, rank)
             logTo(player.color,'EMPEROR: Crown to '..empTarget..'. Took '..taken..'g.')
         else
             local hand = Player[empTarget] and Player[empTarget].getHandObjects() or {}
-            if #hand > 0 then
-                local card   = hand[math.random(#hand)]
+            local distCards = {}
+            for _, hc in ipairs(hand) do
+                pcall(function()
+                    local n = (hc.getName() or ''):match('^%s*(.-)%s*$')
+                    if DISTRICT_DATA[n] then table.insert(distCards, hc) end
+                end)
+            end
+            if #distCards > 0 then
+                local card   = distCards[math.random(#distCards)]
                 local srcPos = PLAYER_POS[empTarget]
                 local hp     = HAND_POS[player.color]
                 if card and srcPos then
@@ -8763,8 +8928,7 @@ function handleRankPick(player, rank)
         local beautifyCoinGuid = removeDistrictFromCity(mTarget, distName, cost, dType, true)
         addCityCompletion(player.color, distName)
         G.cityScore[player.color] = (G.cityScore[player.color] or 0)+cost
-        G.cityNames[player.color] = G.cityNames[player.color] or {}
-        G.cityNames[player.color][distName] = true
+        cityAddDistrictName(player.color, distName)
         G.buildTypes[player.color] = G.buildTypes[player.color] or {}
         G.buildTypes[player.color][dType] = (G.buildTypes[player.color][dType] or 0)+1
         G.cityTypes[player.color] = G.cityTypes[player.color] or {}
@@ -8909,7 +9073,7 @@ function handleRankPick(player, rank)
         local theirBeautifyCoin = removeDistrictFromCity(dTarget, theirDistrict, theirCost, theirType, true)
 
         -- Add theirDistrict to Diplomat's city
-        G.cityNames[player.color][theirDistrict] = true
+        cityAddDistrictName(player.color, theirDistrict)
         G.cityScore[player.color] = (G.cityScore[player.color] or 0) + theirCost
         addCityCompletion(player.color, theirDistrict)
         G.buildTypes[player.color] = G.buildTypes[player.color] or {}
@@ -8931,7 +9095,7 @@ function handleRankPick(player, rank)
         if myDistrict    == 'Museum' then transferMuseumCards(player.color, dTarget) end
 
         -- Add myDistrict to target's city
-        G.cityNames[dTarget][myDistrict] = true
+        cityAddDistrictName(dTarget, myDistrict)
         G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + myCost
         addCityCompletion(dTarget, myDistrict)
         G.buildTypes[dTarget] = G.buildTypes[dTarget] or {}
@@ -9285,7 +9449,7 @@ function handleRankPick(player, rank)
             G.cityTypes[color][dtype] = true
             G.cityNames[color] = G.cityNames[color] or {}
             if distName and distName ~= '' then
-                G.cityNames[color][distName] = true
+                cityAddDistrictName(color, distName)
             end
             G.buildTypes[color] = G.buildTypes[color] or {}
             G.buildTypes[color][dtype] = (G.buildTypes[color][dtype] or 0) + 1
@@ -9452,6 +9616,7 @@ function handleRankPick(player, rank)
         G.artistBeautifyCount = (G.artistBeautifyCount or 0) + 1
         -- Add +1 to cityScore immediately (it increases both effective cost and points)
         G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
+        bumpBeautifiedCityCost(player.color, distName)
         local remaining = 2 - G.artistBeautifyCount
         logTo(player.color,'ARTIST: Beautified '..distName..' (+1 pt). '..remaining..' beautify action(s) remaining this turn.')
         printToAll('🎨 '..player.color..' (Artist) beautified '..distName..'!',{1,0.9,0.5})
@@ -9615,6 +9780,62 @@ local function blackmailerPass()
     printToAll('🖤  Blackmailer chooses not to reveal '..pending.color.."'s marker.",{0.6,0.6,0.6})
 end
 
+function promptBlackmailerReveal(blackmailerColor, refusedColor)
+    if not blackmailerColor then return end
+    logTo(blackmailerColor, 'BLACKMAIL: '..tostring(refusedColor)..' refused. Choose Reveal or Pass on the picker. (!flip / !pass still work.)')
+    G.targeting = 'blackmail_reveal'
+    setTargetPlayerPanelLayout('compact', 2)
+    UI.setValue('txtTargetPrompt', 'BLACKMAILER: Reveal '..tostring(refusedColor).."'s marker?")
+    UI.setAttribute('btnPick1','active','true')
+    UI.setAttribute('btnPick1','text','🖤  Reveal marker')
+    UI.setAttribute('btnPick1','colors','#661111|#CC2222|#330808|#661111')
+    UI.setAttribute('btnPick2','active','true')
+    UI.setAttribute('btnPick2','text','Pass (leave face-down)')
+    UI.setAttribute('btnPick2','colors','#333355|#5555AA|#222244|#333355')
+    for i = 3, 8 do UI.setAttribute('btnPick'..i,'active','false') end
+    UI.setAttribute('pnlTarget','active','false')
+    UI.setAttribute('pnlTargetPlayer','active','true')
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
+end
+
+function countDistrictCardsInHand(color)
+    local n = 0
+    pcall(function()
+        local p = Player[color]
+        if not p then return end
+        for _, c in ipairs(p.getHandObjects() or {}) do
+            local name = (c.getName() or ''):match('^%s*(.-)%s*$')
+            if DISTRICT_DATA[name] then n = n + 1 end
+        end
+    end)
+    return n
+end
+
+function startMagicianDiscard(color)
+    G.magicianDiscardMode = true
+    G.magicianHandAtStart = countDistrictCardsInHand(color)
+    UI.setAttribute('btnAbility2','text','🃏  Draw replacements')
+    UI.setAttribute('btnAbility2','tooltip','After dragging discards to the district deck, click to draw that many cards.')
+    btn('btnAbility2', true)
+    logTo(color, 'MAGICIAN: Drag any number of district cards face-down onto the district deck, then click Draw replacements. You may also type !magicdraw.')
+end
+
+function finishMagicianDiscard(color, forcedCount)
+    if G.abilityUsed then logTo(color, 'Ability already used this turn!'); return end
+    local startN = G.magicianHandAtStart or countDistrictCardsInHand(color)
+    local nowN = countDistrictCardsInHand(color)
+    local drawn = forcedCount
+    if drawn == nil then drawn = math.max(0, startN - nowN) end
+    local deck = findDistrictDeck()
+    if drawn > 0 and deck then deck.deal(drawn, color) end
+    G.abilityUsed = true
+    G.magicianDiscardMode = false
+    G.magicianHandAtStart = nil
+    btn('btnAbility', false); btn('btnAbility2', false)
+    logTo(color, 'MAGICIAN: Discarded '..drawn..' card(s) and drew '..drawn..' replacement(s).')
+    printToAll('🔮  '..color..' (Magician) discarded and redrew '..drawn..' card(s).', {0.7,0.7,1.0})
+end
+
 function onBtnAbility(player)
     if G.phase ~= 'TURN' then return end
     if player.color ~= G.currentColor then logTo(player.color,'Not your turn!'); return end
@@ -9676,6 +9897,7 @@ function onBtnAbility(player)
 
     elseif guid == GUID.witch then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
+        if not G.hasGathered then logTo(player.color,'WITCH: Gather resources first, then bewitch a character.'); return end
         G.abilityUsed = true
         showRankPicker('WITCH: Bewitch which rank?', 'bewitch')
 
@@ -9793,18 +10015,20 @@ function onBtnAbility(player)
         G.abilityUsed = true
         local income = countDistrictType(player.color,'noble')
         if income > 0 then giveGold(player.color, income) end
-        -- Pass crown
-        for i,c in ipairs(G.players) do
-            if c == player.color then G.crownIndex = i; break end
+        -- Pass crown, unless the Witch is resuming as a bewitched King (King already took it).
+        if not G.witchResuming then
+            for i,c in ipairs(G.players) do
+                if c == player.color then G.crownIndex = i; break end
+            end
+            G.crownMovedThisRound = true
+            moveCrown(player.color); setCrownUI()
+            printToAll(player.color..' (King) takes the crown!',{1,0.9,0.4})
         end
-        G.crownMovedThisRound = true
-        moveCrown(player.color); setCrownUI()
         if income > 0 then
-            logTo(player.color, 'KING: Took the crown. Gained '..income..'g from noble districts.')
+            logTo(player.color, 'KING: '..(G.witchResuming and 'Bewitched King income. ' or 'Took the crown. ')..'Gained '..income..'g from noble districts.')
         else
-            logTo(player.color, 'KING: Took the crown. No noble districts in your city yet, so no income this time.')
+            logTo(player.color, 'KING: '..(G.witchResuming and 'Bewitched King income. ' or 'Took the crown. ')..'No noble districts in your city yet, so no income this time.')
         end
-        printToAll(player.color..' (King) takes the crown!',{1,0.9,0.4})
 
     elseif guid == GUID.emperor then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
@@ -9812,7 +10036,7 @@ function onBtnAbility(player)
         local income = countDistrictType(player.color,'noble')
         if income > 0 then giveGold(player.color, income) end
         logTo(player.color, 'EMPEROR: Gained '..income..'g from noble districts.')
-        showPlayerPicker('EMPEROR: Give crown to which player?', 'emperor_target', true)
+        showPlayerPicker('EMPEROR: Give crown to which player?', 'emperor_target', true, G.players[G.crownIndex])
 
     elseif guid == GUID.patrician then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
@@ -9820,13 +10044,15 @@ function onBtnAbility(player)
         local deck = findDistrictDeck()
         local cards = countDistrictType(player.color,'noble')
         if cards > 0 and deck then deck.deal(cards, player.color) end
-        for i,c in ipairs(G.players) do
-            if c == player.color then G.crownIndex = i; break end
+        if not G.witchResuming then
+            for i,c in ipairs(G.players) do
+                if c == player.color then G.crownIndex = i; break end
+            end
+            G.crownMovedThisRound = true
+            moveCrown(player.color); setCrownUI()
+            printToAll(player.color..' (Patrician) takes the crown!',{1,0.9,0.4})
         end
-        G.crownMovedThisRound = true
-        moveCrown(player.color); setCrownUI()
-        logTo(player.color, 'PATRICIAN: Took the crown. Drew '..cards..' card(s) from noble districts.')
-        printToAll(player.color..' (Patrician) takes the crown!',{1,0.9,0.4})
+        logTo(player.color, 'PATRICIAN: '..(G.witchResuming and 'Bewitched Patrician income. ' or 'Took the crown. ')..'Drew '..cards..' card(s) from noble districts.')
 
     -- ── Rank 5 ──
     elseif guid == GUID.bishop then
@@ -9905,8 +10131,7 @@ function onBtnAbility(player)
         G.abilityUsed = true
         local income = countDistrictType(player.color,'trade')
         if income > 0 then giveGold(player.color, income) end
-        G.buildLimit = 99  -- can build unlimited trade districts
-        logTo(player.color, 'TRADER: Gained '..income..'g from trade districts. You may build unlimited trade districts this turn.')
+        logTo(player.color, 'TRADER: Gained '..income..'g from trade districts. Trade districts do not count toward your build limit.')
 
     -- ── Rank 7 ──
     elseif guid == GUID.architect then
@@ -9969,22 +10194,25 @@ function onBtnAbility(player)
     -- ── Rank 9 ──
     elseif guid == GUID.queen then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        -- Check adjacency to rank 4 in turn order
-        local rank4color = nil
+        -- Check seating adjacency to the player who revealed rank 4.
+        local rank4color, rank4guid = nil, nil
         for _,e in ipairs(G.turnOrder) do
-            if e.rank == 4 then rank4color = e.color; break end
+            if e.rank == 4 then rank4color = e.color; rank4guid = e.guid; break end
         end
         local adjacent = false
         if rank4color then
             for i,p in ipairs(G.players) do
                 if p == player.color then
                     local prev = G.players[((i-2) % G.playerCount) + 1]
-                    local next = G.players[(i % G.playerCount) + 1]
-                    if prev == rank4color or next == rank4color then adjacent = true end
+                    local nextp = G.players[(i % G.playerCount) + 1]
+                    if prev == rank4color or nextp == rank4color then adjacent = true end
                 end
             end
         end
-        if adjacent then
+        if adjacent and rank4guid and rank4guid == G.killedChar then
+            G.abilityUsed = true
+            logTo(player.color, 'QUEEN: Rank 4 was killed. If you sit next to that player, you gain 3g when the card is revealed at the end of the round.')
+        elseif adjacent then
             G.abilityUsed = true
             giveGold(player.color, 3)
             logTo(player.color, 'QUEEN: Seated next to the rank 4 character. Gained 3g!')
@@ -10023,7 +10251,7 @@ function onBtnAbility(player)
         UI.setAttribute('pnlTargetPlayer','active','true')
         btn('btnAbility',false); btn('btnAbility2',false)
 
-        elseif guid == GUID.taxcollector then
+    elseif guid == GUID.taxcollector then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
         G.abilityUsed = true
         local tcToken = obj(GUID.taxcollectorToken)
@@ -10114,15 +10342,14 @@ function onBtnAbility2(player)
         -- If real (flowered lace): Blackmailer takes ALL their gold.
         -- If fake: nothing happens.
         printToAll('🃏  '..player.color..' refuses to pay the Blackmailer!',{1,0.6,0.3})
-        logTo(player.color,'BLACKMAIL: You refused. Keep your gold — but the Blackmailer may flip your marker.')
+        logTo(player.color,'BLACKMAIL: You refused. The Blackmailer may reveal your marker; Flowered Lace takes all your gold.')
         G.blackmailRefusalPending = { color=player.color, charGuid=G.currentChar }
         local tcColor = G.blackmailerColor
         if tcColor and isBot(tcColor) then
             -- Bot Blackmailer always flips (optimal play — free information and potentially all gold)
             Wait.time(function() blackmailerReveal(tcColor) end, 1.5)
         else
-            logTo(tcColor, 'BLACKMAIL: '..player.color..' refused! Type  !flip  to reveal their marker '..
-                '(if flowered lace, take ALL their gold), or  !pass  to leave it face-down.')
+            promptBlackmailerReveal(tcColor, player.color)
         end
         scheduleAutoEndTurnCheck(player.color, 0.2)
         return
@@ -10141,7 +10368,11 @@ function onBtnAbility2(player)
     elseif guid == GUID.magician then
         -- Ability 2: discard & draw
         if G.abilityUsed then logTo(player.color,'Ability already used this turn!'); return end
-        logTo(player.color, 'MAGICIAN: Drag the cards you want to discard to the district deck. Type "!magicdraw [count]" and you will draw that many cards.')
+        if G.magicianDiscardMode then
+            finishMagicianDiscard(player.color)
+        else
+            startMagicianDiscard(player.color)
+        end
 
     elseif guid == GUID.wizard then
         -- Done: keep the ONE borrowed card in the Wizard's hand; return the rest.
@@ -10167,6 +10398,29 @@ function onBtnAbility2(player)
         local richest, richestGold = richestPlayer(player.color)
         local myGold = G.gold[player.color] or 0
         if richest and richestGold > myGold then
+            local tied = richestPlayersTied(player.color)
+            if #tied > 1 then
+                G.abbotRichUsed = false -- wait until a tied player is chosen
+                G.targetPlayerList = tied
+                G.targeting = 'abbot_richest'
+                setTargetPlayerPanelLayout('compact', #tied)
+                UI.setValue('txtTargetPrompt', 'ABBOT: Tied richest players — choose who gives 1g:')
+                for i = 1, 8 do
+                    local bid = 'btnPick'..i
+                    if i <= #tied then
+                        UI.setAttribute(bid,'active','true')
+                        UI.setAttribute(bid,'text', tied[i])
+                        UI.setAttribute(bid,'colors', COLOR_BTN[tied[i]] or '#225533|#33AA66|#1A4428|#225533')
+                        UI.setAttribute(bid,'color', hexOf(tied[i]))
+                    else
+                        UI.setAttribute(bid,'active','false')
+                    end
+                end
+                UI.setAttribute('pnlTarget','active','false')
+                UI.setAttribute('pnlTargetPlayer','active','true')
+                if HUD.syncTargetingHud then HUD.syncTargetingHud() end
+                return
+            end
             takeGold(richest, 1)
             giveGold(player.color, 1)
             logTo(player.color, 'ABBOT: Received 1g from '..richest..' ('..richestGold..'g — richest player).')
@@ -10291,6 +10545,18 @@ function onChat(message, player)
         end
     end
 
+    -- Magician discard-redraw fallback
+    local magicN = msg:match('^!magicdraw%s*(%d*)$')
+    if magicN ~= nil then
+        if G.currentChar ~= GUID.magician or color ~= G.currentColor then
+            logTo(color, 'MAGICIAN: !magicdraw is only for the Magician on their turn.')
+            return false
+        end
+        local n = tonumber(magicN)
+        finishMagicianDiscard(color, n)
+        return false
+    end
+
     -- Blackmailer post-refusal: flip/pass (any phase; not current-player gated)
     if msg == '!flip' then
         if not G.blackmailRefusalPending then logTo(color,'No refusal pending.'); return false end
@@ -10314,6 +10580,10 @@ function onChat(message, player)
     if empTarget then
         empTarget = empTarget:gsub('^%l',string.upper)
         if not G.gold[empTarget] then logTo(color,'Player '..empTarget..' not found.'); return false end
+        if empTarget == color or empTarget == (G.players and G.players[G.crownIndex]) then
+            logTo(color, 'EMPEROR: Give the crown to a different player, not yourself and not the current holder.')
+            return false
+        end
         if G.abilityUsed then logTo(color,'Emperor ability already used this turn!'); return false end
         G.abilityUsed = true
         -- Give crown
@@ -10329,8 +10599,15 @@ function onChat(message, player)
             logTo(color,'EMPEROR: Gave crown to '..empTarget..', took '..taken..'g.')
         else
             local hand = Player[empTarget] and Player[empTarget].getHandObjects() or {}
-            if #hand > 0 then
-                local card = hand[math.random(#hand)]
+            local distCards = {}
+            for _, hc in ipairs(hand) do
+                pcall(function()
+                    local n = (hc.getName() or ''):match('^%s*(.-)%s*$')
+                    if DISTRICT_DATA[n] then table.insert(distCards, hc) end
+                end)
+            end
+            if #distCards > 0 then
+                local card = distCards[math.random(#distCards)]
                 local pos = PLAYER_POS[color]
                 if pos and card then liftThenPlace(card,{x=pos.x,y=pos.y,z=pos.z-5}) end
             end
@@ -10472,7 +10749,7 @@ function onDistrictBuilt(districtData)
     if distName ~= '' then
         G.cityNames = G.cityNames or {}
         G.cityNames[color] = G.cityNames[color] or {}
-        if G.cityNames[color][distName] then
+        if cityDistrictCount(color, distName) > 0 then
             local hasQuarry  = hasUnique and hasUnique(color,'Quarry')
             local isWizardTurn = (G.currentChar == GUID.wizard and color == G.currentColor)
             if not hasQuarry and not isWizardTurn then
@@ -10565,15 +10842,18 @@ function onDistrictBuilt(districtData)
         G.wizardFreeBuilds = G.wizardFreeBuilds - 1
         logTo(color, 'WIZARD: Free build — does not count toward your build limit.')
     else
-        G.buildCount = (G.buildCount or 0) + 1
-        if G.buildCount > (G.buildLimit or 1) then
+        -- Trader: trade districts do not count toward the building limit.
+        local traderTradeFree = (G.currentChar == GUID.trader and dtype == 'trade')
+        if not traderTradeFree then
+            G.buildCount = (G.buildCount or 0) + 1
+        end
+        if (G.buildCount or 0) > (G.buildLimit or 1) then
             logTo(color, 'Build limit reached ('..tostring(G.buildLimit)..' this turn).')
-            G.buildCount = G.buildCount - 1   -- undo the increment
+            if not traderTradeFree then G.buildCount = G.buildCount - 1 end
             return false
         end
-        -- Trader: unlimited builds but only trade-type districts beyond the first
-        if G.currentChar == GUID.trader and G.buildCount > 1 and dtype ~= 'trade' then
-            logTo(color, 'TRADER: Your unlimited build bonus only applies to trade (green) districts. Non-trade limited to 1 per turn.')
+        if G.currentChar == GUID.trader and dtype ~= 'trade' and (G.buildCount or 0) > 1 then
+            logTo(color, 'TRADER: You may build 1 non-trade district, plus any number of trade districts.')
             G.buildCount = G.buildCount - 1
             return false
         end
@@ -10601,8 +10881,7 @@ function onDistrictBuilt(districtData)
             G.buildTypes[magistrateColor] = G.buildTypes[magistrateColor] or {}
             G.buildTypes[magistrateColor][dtype] = (G.buildTypes[magistrateColor][dtype] or 0) + 1
             -- Also track in cityNames / uniqueBuilt so scoring/duplicate checks work
-            G.cityNames[magistrateColor] = G.cityNames[magistrateColor] or {}
-            G.cityNames[magistrateColor][distName] = true
+            cityAddDistrictName(magistrateColor, distName)
             if dtype == 'unique' then
                 G.uniqueBuilt[magistrateColor] = G.uniqueBuilt[magistrateColor] or {}
                 G.uniqueBuilt[magistrateColor][distName] = true
@@ -10662,8 +10941,7 @@ function onDistrictBuilt(districtData)
     -- Track name for duplicate prevention
     if distName and distName ~= '' then
         G.cityNames = G.cityNames or {}
-        G.cityNames[color] = G.cityNames[color] or {}
-        G.cityNames[color][distName] = true
+        cityAddDistrictName(color, distName)
     end
     G.buildTypes[color] = G.buildTypes[color] or {}
     G.buildTypes[color][dtype] = (G.buildTypes[color][dtype] or 0) + 1
@@ -10758,22 +11036,78 @@ function endRound()
         G.bewitchedChar = nil
         G.witchColor    = nil
         G.witchOnHold   = false
-    end    -- Crown auto-passes to rank 4 ONLY if nobody explicitly moved it this round.
+    end
+    -- Queen: if adjacent rank 4 was killed, pay 3g when that card is revealed at round end.
+    for _, e in ipairs(G.turnOrder) do
+        if e.rank == 4 and e.guid == G.killedChar then
+            local card = obj(e.guid)
+            if card then pcall(function() card.setRotation({0,0,0}) end) end
+            printToAll('👑  Rank 4 — '..e.name..' ('..e.color..') was killed and is revealed at round end.', {1,0.9,0.4})
+            for _, qc in ipairs(G.players) do
+                local qGuid = (G.chosenBy and G.chosenBy[qc]) or nil
+                local qGuid2 = (G.chosenBy2 and G.chosenBy2[qc]) or nil
+                if qGuid == GUID.queen or qGuid2 == GUID.queen then
+                    for i,p in ipairs(G.players) do
+                        if p == qc then
+                            local prev = G.players[((i-2) % G.playerCount) + 1]
+                            local nextp = G.players[(i % G.playerCount) + 1]
+                            if prev == e.color or nextp == e.color then
+                                giveGold(qc, 3)
+                                logTo(qc, 'QUEEN: Rank 4 was killed and revealed at round end. Gained 3g!')
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Crown auto-passes to rank 4 ONLY if nobody explicitly moved it this round.
     -- Emperor, King, Patrician, and !emperor chat command set G.crownMovedThisRound=true.
     if not G.crownMovedThisRound then
         for _,e in ipairs(G.turnOrder) do
             if e.rank==4 then
-                for i,color in ipairs(G.players) do
-                    if color==e.color then G.crownIndex=i; break end
+                if e.guid == GUID.emperor and e.guid == G.killedChar then
+                    -- Killed Emperor reveals and gives the crown to a different player, not self.
+                    G.emperorHeirColor = e.color
+                    printToAll('👑  Killed Emperor ('..e.color..') must give the crown to a different player.', {1,0.9,0.4})
+                    if isBot(e.color) then
+                        local pick = nil
+                        for _, c in ipairs(G.players) do
+                            if c ~= e.color and c ~= (G.players[G.crownIndex]) then pick = c; break end
+                        end
+                        if not pick then
+                            for _, c in ipairs(G.players) do if c ~= e.color then pick = c; break end end
+                        end
+                        if pick then
+                            for i,c in ipairs(G.players) do if c == pick then G.crownIndex = i; break end end
+                            G.crownMovedThisRound = true
+                            moveCrown(pick); setCrownUI()
+                            printToAll('👑  Killed Emperor bot gives the crown to '..pick..'.', {1,0.9,0.4})
+                        end
+                    else
+                        G.currentColor = e.color -- picker helpers use currentColor for some UI paths
+                        showPlayerPicker('EMPEROR (killed): Give crown to which player?', 'emperor_heir', false, G.players[G.crownIndex])
+                        G.targeting = 'emperor_heir'
+                        return
+                    end
+                else
+                    for i,color in ipairs(G.players) do
+                        if color==e.color then G.crownIndex=i; break end
+                    end
+                    debugLog('Crown passes to '..e.color..' ('..e.name..') — rank 4 auto-pass.')
+                    moveCrown(e.color)
                 end
-                debugLog('Crown passes to '..e.color..' ('..e.name..') — rank 4 auto-pass.')
-                moveCrown(e.color)
                 break
             end
         end
     else
         debugLog('Crown was moved explicitly this round — keeping current holder.')
     end
+    finishEndRound()
+end
+
+function finishEndRound()
     G.crownMovedThisRound = false   -- reset for next round
     setCrownUI()
     if G.gameOver then Wait.time(endGame,1.5) else Wait.time(beginSelectionPhase,0.5) end
@@ -12391,6 +12725,19 @@ local function onTurnTimerExpired(token, context, color)
         btn('btnDistrictMuseum', false); btn('btnDistrictArmory', false)
         if returnSpyCards then returnSpyCards() end
         if returnWizardCards then returnWizardCards(color) end
+        if G.currentChar == GUID.witch and not G.witchResuming and not G.abilityUsed then
+            local target = botBestPublicRankTargetRandomized and botBestPublicRankTargetRandomized(nil, function(candidate)
+                return botPublicStrategicRankScore and botPublicStrategicRankScore(color, candidate, 'witch') or 1
+            end)
+            if target then
+                G.bewitchedChar = target.guid
+                G.witchColor = color
+                G.witchOnHold = true
+                G.buildLimit = 0
+                G.abilityUsed = true
+                printToAll('⏱  Witch timed out — auto-bewitched rank '..tostring(target.rank)..'.', {1.0, 0.75, 0.35})
+            end
+        end
         if scheduleAdvanceTurn then
             scheduleAdvanceTurn(0.25)
         end
@@ -12888,6 +13235,7 @@ local function botPickBuild(color, extraGold)
     local hasQuarry = hasUnique(color, 'Quarry')
     local traderLockedToTrade = (G.currentChar == GUID.trader and (G.buildCount or 0) >= 1)
     local remainingBuilds = math.max(1, (G.buildLimit or 1) - (G.buildCount or 0))
+    if G.currentChar == GUID.trader then remainingBuilds = 8 end
     local citySize = G.citySize[color] or 0
     local threshold = cityThreshold()
     for _, card in ipairs(hand) do
@@ -13328,8 +13676,7 @@ local function botUseUniqueAbilities(color, onDone)
         if target and target ~= G.bishopColor and theirScore > myScore then
             G.armoryUsed = true
             -- Remove Armory from city state
-            G.cityNames[color] = G.cityNames[color] or {}
-            G.cityNames[color]['Armory'] = nil
+            cityRemoveDistrictName(color, 'Armory')
             removeCityCompletion(color, 'Armory')
             G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - 3)
             G.buildTypes[color] = G.buildTypes[color] or {}
@@ -13382,12 +13729,15 @@ local function botEndTurn(color)
     if G.phase ~= 'TURN' then return end
     if color ~= G.currentColor then return end
     if G.turnAdvancePending or G.roundEnding then return end
-    -- Alchemist refund
+    local bewitchedGatherOnly = (G.bewitchedChar and G.currentChar == G.bewitchedChar)
+    if not (G.currentChar == GUID.witch and not G.witchResuming) and not bewitchedGatherOnly then
+        applyEndOfTurnUniques(color)
+    end
+    -- Alchemist refund after Poor House
     if G.currentChar == GUID.alchemist and (G.alchemistGold or 0) > 0 then
         giveGold(color, G.alchemistGold)
         G.alchemistGold = 0
     end
-    applyEndOfTurnUniques(color)
     returnSpyCards()  -- return any Spy-revealed cards to the target
     returnWizardCards(color)  -- return any Wizard-borrowed cards to the target
     btn('btnGold',false); btn('btnDraw',false); btn('btnEnd',false)
@@ -13687,6 +14037,7 @@ local function botBuildAndEnd(color)
 
     local build = nil
     local buildLimitReached = (G.buildLimit or 0) > 0 and (G.buildCount or 0) >= (G.buildLimit or 0)
+    if G.currentChar == GUID.trader then buildLimitReached = false end
     if buildLimitReached then
         build = botPickFrameworkBuild(color)
     else
@@ -14673,7 +15024,7 @@ end
 local function botDoCharacterAbility(color, onDone)
     local guid = G.currentChar
     if G.abilityUsed then onDone(); return end
-    if BOT and BOT.shouldForgetAbility and BOT.shouldForgetAbility(color) then
+    if guid ~= GUID.witch and BOT and BOT.shouldForgetAbility and BOT.shouldForgetAbility(color) then
         if G.debugMode then
             print('[BOT DBG] '..color..'('..BOT.diffLabel(color)..') forgot to use '..tostring(CHAR_NAME[guid] or 'ability'))
         end
@@ -15108,9 +15459,11 @@ local function botDoCharacterAbility(color, onDone)
     elseif guid == GUID.king then
         local inc = countDistrictType(color,'noble')
         if inc > 0 then giveGold(color, inc) end
-        for i,c in ipairs(G.players) do if c==color then G.crownIndex=i; break end end
-        G.crownMovedThisRound = true; moveCrown(color); setCrownUI()
-        printToAll(color..' (Bot/King) takes the crown!',{1,0.9,0.4})
+        if not G.witchResuming then
+            for i,c in ipairs(G.players) do if c==color then G.crownIndex=i; break end end
+            G.crownMovedThisRound = true; moveCrown(color); setCrownUI()
+            printToAll(color..' (Bot/King) takes the crown!',{1,0.9,0.4})
+        end
         Wait.time(onDone, 0.3)
 
     elseif guid == GUID.emperor then
@@ -15118,8 +15471,9 @@ local function botDoCharacterAbility(color, onDone)
         if inc > 0 then giveGold(color, inc) end
         -- Give the crown where it helps the bot most and take the best payment available.
         local weakest, weakN = nil, -math.huge
+        local crownHolder = G.players and G.players[G.crownIndex]
         for _, c in ipairs(G.players) do
-            if c ~= color then
+            if c ~= color and c ~= crownHolder then
                 local score = -((G.cityScore[c] or 0) * 0.4 + (G.citySize[c] or 0))
                 score = score + (((G.gold[c] or 0) > 0) and 8 or 4)
                 if score > weakN then weakest = c; weakN = score end
@@ -15127,6 +15481,7 @@ local function botDoCharacterAbility(color, onDone)
         end
         if weakest then
             for i,c in ipairs(G.players) do if c==weakest then G.crownIndex=i; break end end
+            G.crownMovedThisRound = true
             moveCrown(weakest); setCrownUI()
             -- Take 1g if possible; otherwise take a district card from the target's hand.
             if (G.gold[weakest] or 0) > 0 then
@@ -15165,9 +15520,11 @@ local function botDoCharacterAbility(color, onDone)
         local deck = findDistrictDeck()
         local cards = countDistrictType(color,'noble')
         if cards > 0 and deck then deck.deal(cards, color) end
-        for i,c in ipairs(G.players) do if c==color then G.crownIndex=i; break end end
-        G.crownMovedThisRound = true; moveCrown(color); setCrownUI()
-        printToAll(color..' (Bot/Patrician) takes the crown!',{1,0.9,0.4})
+        if not G.witchResuming then
+            for i,c in ipairs(G.players) do if c==color then G.crownIndex=i; break end end
+            G.crownMovedThisRound = true; moveCrown(color); setCrownUI()
+            printToAll(color..' (Bot/Patrician) takes the crown!',{1,0.9,0.4})
+        end
         Wait.time(onDone, 0.4)
 
     -- ── Rank 5 ──
@@ -15197,6 +15554,8 @@ local function botDoCharacterAbility(color, onDone)
         local richest, richestGold = richestPlayer(color)
         local myGold = G.gold[color] or 0
         if richest and richestGold > myGold and not G.abbotRichUsed then
+            local tied = richestPlayersTied(color)
+            if #tied > 1 then richest = tied[math.random(#tied)] end
             takeGold(richest, 1)
             giveGold(color, 1)
             G.abbotRichUsed = true
@@ -15230,8 +15589,7 @@ local function botDoCharacterAbility(color, onDone)
     elseif guid == GUID.trader then
         local inc = countDistrictType(color,'trade')
         if inc > 0 then giveGold(color, inc) end
-        G.buildLimit = 99
-        logTo(color,'[BOT] Trader: '..inc..'g, unlimited trade builds.')
+        logTo(color,'[BOT] Trader: '..inc..'g, trade builds ignore the limit.')
         Wait.time(onDone, 0.3)
 
     -- ── Rank 7 ──
@@ -15382,7 +15740,7 @@ local function botDoCharacterAbility(color, onDone)
                 local myBeautifyCoin    = removeDistrictFromCity(color,   myDist,    myCost,    myType, true)
                 local theirBeautifyCoin = removeDistrictFromCity(dTarget, theirDist, theirCost, theirType, true)
                 -- Give theirDist to diplomat
-                G.cityNames[color][theirDist] = true
+                cityAddDistrictName(color, theirDist)
                 G.cityScore[color] = (G.cityScore[color] or 0) + theirCost
                 addCityCompletion(color, theirDist)
                 G.buildTypes[color] = G.buildTypes[color] or {}
@@ -15400,7 +15758,7 @@ local function botDoCharacterAbility(color, onDone)
                     transferBeautifyCoin(theirBeautifyCoin, color, theirDist)
                 end
                 -- Give myDist to target
-                G.cityNames[dTarget][myDist] = true
+                cityAddDistrictName(dTarget, myDist)
                 G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + myCost
                 addCityCompletion(dTarget, myDist)
                 G.buildTypes[dTarget] = G.buildTypes[dTarget] or {}
@@ -15470,8 +15828,7 @@ local function botDoCharacterAbility(color, onDone)
                 local seizedCard = findDistrictCardInCity(mTarget, bestName)
                 local beautifyCoinGuid = removeDistrictFromCity(mTarget, bestName, bestCost, bestType, true)
                 -- Add to marshal's city
-                G.cityNames[color] = G.cityNames[color] or {}
-                G.cityNames[color][bestName] = true
+                cityAddDistrictName(color, bestName)
                 G.cityScore[color] = (G.cityScore[color] or 0) + bestCost
                 addCityCompletion(color, bestName)
                 G.buildTypes[color] = G.buildTypes[color] or {}
@@ -15506,21 +15863,24 @@ local function botDoCharacterAbility(color, onDone)
 
     -- ── Rank 9 ──
     elseif guid == GUID.queen then
-        -- Check if adjacent to rank 4 in turn order
-        local rank4color = nil
-        for _,e in ipairs(G.turnOrder) do if e.rank==4 then rank4color=e.color; break end end
+        -- Seating adjacency to the player who revealed rank 4. Killed rank 4 pays at round end.
+        local rank4color, rank4guid = nil, nil
+        for _,e in ipairs(G.turnOrder) do if e.rank==4 then rank4color=e.color; rank4guid=e.guid; break end end
         local adjacent = false
         if rank4color then
-            for i,e in ipairs(G.turnOrder) do
-                if e.color==color then
-                    local prev = G.turnOrder[i-1]; local next = G.turnOrder[i+1]
-                    if (prev and prev.color==rank4color) or (next and next.color==rank4color) then
-                        adjacent = true; break
-                    end
+            for i,p in ipairs(G.players) do
+                if p == color then
+                    local prev = G.players[((i-2) % G.playerCount) + 1]
+                    local nextp = G.players[(i % G.playerCount) + 1]
+                    if prev == rank4color or nextp == rank4color then adjacent = true end
                 end
             end
         end
-        if adjacent then giveGold(color,3); logTo(color,'[BOT] Queen: 3g from adjacency.') end
+        if adjacent and rank4guid ~= G.killedChar then
+            giveGold(color,3); logTo(color,'[BOT] Queen: 3g from adjacency.')
+        elseif adjacent then
+            logTo(color,'[BOT] Queen: rank 4 was killed; 3g waits until round-end reveal.')
+        end
         Wait.time(onDone, 0.3)
 
     elseif guid == GUID.artist then
@@ -15540,6 +15900,7 @@ local function botDoCharacterAbility(color, onDone)
             if nBeautified >= 2 or (G.gold[color] or 0) < 1 then break end
             G.beautified[color][c.name] = true
             G.cityScore[color] = (G.cityScore[color] or 0) + 1
+            bumpBeautifiedCityCost(color, c.name)
             G.artistBeautifyCount = (G.artistBeautifyCount or 0) + 1
             -- Beautify gold stays on the district, so do not send a coin back to the bowl first.
             G.gold[color] = (G.gold[color] or 0) - 1
@@ -15683,6 +16044,22 @@ function botDoTurn(color)
     printToAll('🤖  '..color..' (Bot/'..((BOT and BOT.diffLabel and BOT.diffLabel(color)) or 'Normal')..') is taking their turn...',{0.7,0.8,1.0})
     if BOT and BOT.maybeFlavor then BOT.maybeFlavor(color) end
 
+    -- Witch must gather resources before bewitching.
+    if G.currentChar == GUID.witch and not G.witchResuming then
+        if not G.hasGathered then
+            G.hasGathered = true
+            giveGold(color, 2)
+            applyGatherPassives(color, 'gold')
+            logTo(color, '[BOT] Witch gathered 2g before bewitching.')
+        end
+        Wait.time(function()
+            botDoCharacterAbility(color, function()
+                botEndTurn(color)
+            end)
+        end, 0.6)
+        return
+    end
+
     -- Resolve blackmail if this bot is threatened.
     -- The token is face-down so the bot doesn't know if it is the real or fake target.
     -- Bots refuse ~40% of the time (calling the bluff), otherwise pay.
@@ -15705,8 +16082,7 @@ function botDoTurn(color)
             if tcColor and isBot(tcColor) then
                 Wait.time(function() blackmailerReveal(tcColor) end, 1.5)
             else
-                logTo(tcColor, 'BLACKMAIL: '..color..' (Bot) refused! Type  !flip  to reveal their marker '..
-                    '(if flowered lace, take ALL their gold), or  !pass  to leave it face-down.')
+                promptBlackmailerReveal(tcColor, color)
             end
         else
             -- Pay: hand over half gold, keep identity secret

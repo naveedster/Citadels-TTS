@@ -2,6 +2,10 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
+## Unreleased — Remaining rules audit fixes
+
+- Rank 4 crown, Bishop protection, Queen killed-rank-4 payout, Emperor target/card rules, Witch gather-then-bewitch, Trader trade-build limit, Tax Collector 2–3p other-character tax, Artist `cityCosts`, Abbot richest-player ties, Alchemist/Poor House order, Witch Park/Poor House timing, Quarry/Wizard duplicate name counts, Magician/Blackmailer HUD instead of chat-only, 4p Queen scenario fallback, and Round 1 deal-before-selection.
+
 ## Unreleased — Bot difficulty and human-like play
 
 - **Bot difficulty** — Setup Hub and Manage Bots now have a default Easy / Normal / Hard setting plus a per-bot cycle control, so one table can mix difficulties. Settings live on game state, survive Reset Table, and are written by a light `onSave` / `onLoad` snapshot. Adding a bot logs `[BOT] Blue (Hard) is now a computer player.`
