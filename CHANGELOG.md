@@ -8,6 +8,10 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - Confiscation refunds gold spent (Thieves' Den cards stay spent), scores the district's printed face value for the Magistrate, updates city types/costs, refuses duplicates, and skips unpaid Framework / Necropolis builds so the next paid build can still be taken.
 - Blank warrants must be placed on occupied character ranks. Bot Magistrates decide confiscation from public city information only.
 
+## Unreleased — Remaining rules audit fixes
+
+- Rank 4 crown, Bishop protection, Queen killed-rank-4 payout, Emperor target/card rules, Witch gather-then-bewitch, Trader trade-build limit, Tax Collector 2–3p other-character tax, Artist `cityCosts`, Abbot richest-player ties, Alchemist/Poor House order, Witch Park/Poor House timing, Quarry/Wizard duplicate name counts, Magician/Blackmailer HUD instead of chat-only, 4p Queen scenario fallback, and Round 1 deal-before-selection.
+
 ## Unreleased — Bot difficulty and human-like play
 
 - **Bot difficulty** — Setup Hub and Manage Bots now have a default Easy / Normal / Hard setting plus a per-bot cycle control, so one table can mix difficulties. Settings live on game state, survive Reset Table, and are written by a light `onSave` / `onLoad` snapshot. Adding a bot logs `[BOT] Blue (Hard) is now a computer player.`
