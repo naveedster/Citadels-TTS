@@ -9,8 +9,7 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - **No-cheat targeting** — bots no longer look up hidden character owners or other players' hands except when a character ability legally reveals that hand (Spy / Wizard / Seer / Emperor card take). Face-up discards are skipped.
 - **Think time and optional flavor** — bots wait a slightly varied 0.6–2.0s. Rare in-theme chat lines sit behind a toggle that is off by default. Debug Logging prints one `[BOT DBG]` reason line per sampled decision.
 - Headless harness: `lua5.2 tools/bot_harness.lua`.
-- Difficulty controls stay inside Setup Hub and Manage Bots. Manage Bots grows the Card body, Pill dock, and compact ribbon drawer to fit Easy / Normal / Hard, per-bot cycle buttons, and flavor chat, with no scrolling.
-- Per-player HUD copies keep unique ids for those Manage Bots controls. Clicks still resolve through the shared handlers, and difficulty labels, tooltips, toggles, and selected-button colors sync onto every seat copy.
+- Difficulty controls stay inside Setup Hub and Manage Bots. Manage Bots grows the Card body, Pill dock, and compact ribbon drawer to fit Easy / Normal / Hard, per-bot cycle buttons, and flavor chat, with no scrolling. Controls use the shared HUD ids (`btnBotDiffEasyG`, `md_btnBotDiffG_Red`, and the other layout prefixes).
 
 ## Unreleased (main) — Setup Hub and per-player HUD layouts
 
@@ -29,7 +28,9 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - **Compact ribbon:** the Top Command Ribbon is a short top-center bar (~600 px) with phase, character, timer, gold/cards, and the primary turn actions. Abilities, uniques, targeting, scoreboard, and tools live in a dynamically sized drawer. The bar is draggable.
 - **Draggable UI:** every top-level panel and popup can be dragged, including the UI picker, selection confirm popup, Final Scores panel, and the legacy unique-districts tab. Nested targeting panels stay inside their HUD parents. Show/hide does not reset a dragged position.
 - **Ribbon playtest fixes:** targeting opens the ribbon drawer and shows the target buttons. Drag panels stay active and hide with visibility, so a dragged position survives layout switches and Setup Hub minimize. The compact bar shows each player's gold and hand cards, keeps labels on one line, and the default Pill sits clear of the Ribbon.
-- **Drag persistence:** layout, theme, picker, and confirm panels are copied per player with fixed visibility. Unused copies hide by scale, so TTS does not rebuild the panel and snap it back to the XML offset. Shared Setup Hub and scoreboard panels hide by scale too. Pill timer text shows the countdown only.
+- **Load freeze fix:** removed the per-seat HUD copies that multiplied XML ids and froze Tabletop Simulator on load. Pill timer text still shows the countdown only.
+- **Drag persistence:** shared Setup Hub, tabs, and scoreboard hide by scale and skip unchanged visibility writes. A layout or theme switch can still reset that player's dragged HUD position, because TTS rebuilds the panel when visibility changes.
+- **Ribbon prompts:** Blackmail Pay/Refuse and Wizard Done open a closed Ribbon drawer, the same way targeting does.
 
 ## Unreleased (main) — Reset Table crash fix
 

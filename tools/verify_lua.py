@@ -93,22 +93,6 @@ def main():
     if dups:
         errors.append('duplicate XML ids: ' + ', '.join(dups[:30]))
 
-    seat_bot_ids = [
-        'btnBotDiffEasyG', 'btnBotDiffNormalG', 'btnBotDiffHardG',
-        'btnBotDiffG_Red', 'btnBotDiffG_Blue', 'togBotFlavorG', 'pnlBotsGame',
-    ]
-    missing_seat = []
-    for color in ('Red', 'Blue', 'White'):
-        for prefix in ('', 'md_', 'rb_', 'pl_'):
-            for bot_id in seat_bot_ids:
-                full = f'{color}_{prefix}{bot_id}'
-                if full not in seen:
-                    missing_seat.append(full)
-    if missing_seat:
-        errors.append('missing per-player bot UI ids: ' + ', '.join(missing_seat[:20]))
-    else:
-        print('per-player bot UI ids present on seat HUD copies')
-
     handler_refs = re.findall(r'\bon(?:Click|ValueChanged)="([^"]+)"', xml)
     handlers = set(handler_refs)
     text = LUA.read_text(encoding='utf-8', errors='replace')
