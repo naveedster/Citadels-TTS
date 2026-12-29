@@ -721,37 +721,91 @@ local function findDistrictDeck()
     return best
 end
 
+local function uniqueDeckIsPure(d)
+    if not d then return false end
+    local guid = nil
+    pcall(function() guid = d.getGUID() end)
+    if guid and guid == GUID.districtCards then return false end
+    local typ, name = nil, nil
+    pcall(function() typ = d.type; name = d.getName() end)
+    if typ == 'Card' or typ == 'CardCustom' then
+        -- A single leftover unique card is the collapsed deck only at the unique home.
+        -- A unique card in a hand or city is not the unique deck.
+        if districtDeckKindForName(name or '') ~= 'unique' then return false end
+        local pos = nil
+        pcall(function() pos = d.getPosition() end)
+        return nearAnchorXZ(pos, RESET_DECK_ANCHORS.unique, 2.5)
+    end
+    if typ ~= 'Deck' and typ ~= 'DeckCustom' then return false end
+    local ok, contents = pcall(function() return d.getObjects() end)
+    if not ok or not contents or #contents == 0 then return false end
+    for _, entry in ipairs(contents) do
+        if districtDeckKindForName(entry.name or '') ~= 'unique' then return false end
+    end
+    return true
+end
+
 local function findUniqueDeck()
     local d = getObjectFromGUID(GUID.uniqueDistricts)
-    if d then return d end
+    -- An emptied unique deck is destroyed in TTS. The old fallback then adopted
+    -- the district deck, because that deck also contains the merged uniques.
+    if d and uniqueDeckIsPure(d) then return d end
     local best, bestN = nil, 0
     for _, o in ipairs(getAllObjects()) do
         pcall(function()
-            local uniqueCount = 0
-            local directKind = districtDeckKindForName(o.getName() or '')
-            if directKind == 'unique' then
-                uniqueCount = 1
-            elseif o.type == 'Deck' or o.type == 'DeckCustom' then
-                local ok, contents = pcall(function() return o.getObjects() end)
-                if ok and contents then
-                    for _, entry in ipairs(contents) do
-                        if districtDeckKindForName(entry.name or '') == 'unique' then
-                            uniqueCount = uniqueCount + 1
-                        end
-                    end
+            if uniqueDeckIsPure(o) then
+                local n = 1
+                if o.type == 'Deck' or o.type == 'DeckCustom' then
+                    local ok, contents = pcall(function() return o.getObjects() end)
+                    n = (ok and contents) and #contents or 0
                 end
-            end
-            if uniqueCount > bestN then
-                best = o
-                bestN = uniqueCount
+                if n > bestN then
+                    best = o
+                    bestN = n
+                end
             end
         end)
     end
     if best then
-        debugLog('Unique deck relocated â€” updating GUID from '..GUID.uniqueDistricts..' to '..best.getGUID())
+        debugLog('Unique deck relocated — updating GUID from '..tostring(GUID.uniqueDistricts)..' to '..best.getGUID())
         GUID.uniqueDistricts = best.getGUID()
     end
     return best
+end
+
+-- TTS destroys a deck when its last card is taken. Reset and the next Start
+-- must rebuild a unique-only deck; otherwise uniques stay in the district deck.
+function ensureUniqueHomeDeck()
+    captureDeckResetAnchors()
+    local deck = findUniqueDeck()
+    if deck and (deck.type == 'Deck' or deck.type == 'DeckCustom') then
+        local ok, contents = pcall(function() return deck.getObjects() end)
+        if uniqueDeckIsPure(deck) or (ok and contents and #contents == 0) then
+            return deck
+        end
+    end
+    if deck and (deck.type == 'Card' or deck.type == 'CardCustom') then
+        return deck
+    end
+    local existing = getObjectFromGUID(GUID.uniqueDistricts)
+    if existing and (existing.type == 'Deck' or existing.type == 'DeckCustom') and existing.getGUID() ~= GUID.districtCards then
+        return existing
+    end
+    local anchor = RESET_DECK_ANCHORS.unique
+    if not anchor or not anchor.position or not spawnObject then return deck end
+    local spawned = nil
+    pcall(function()
+        spawned = spawnObject({
+            type = 'Deck',
+            position = {anchor.position.x, anchor.position.y, anchor.position.z},
+            rotation = anchor.rotation or {0, 180, 0},
+        })
+    end)
+    if spawned then
+        pcall(function() GUID.uniqueDistricts = spawned.getGUID() end)
+        return spawned
+    end
+    return deck
 end
 
 local function districtResetAnchor(kind)
@@ -796,6 +850,7 @@ local function moveDistrictCardToHomeDeck(cardObj, kind)
     -- Dropping the card above the deck leaves a physics merge pending for several
     -- frames, and any getAllObjects() that lands in that window hits TTS's
     -- uncatchable null-key registry error. GUID lookup only here (no table scan).
+    if kind == 'unique' and ensureUniqueHomeDeck then ensureUniqueHomeDeck() end
     local homeGuid = (kind == 'unique') and GUID.uniqueDistricts or GUID.districtCards
     local homeDeck = obj(homeGuid)
     if homeDeck and homeDeck ~= cardObj then
@@ -4052,10 +4107,19 @@ end
 -- Unselected unique cards stay in their home deck so reset/replay can rebuild cleanly.
 function setupUniqueDistricts()
     G.mergedUniqueGuids = {}
-    local uniqueDeck   = findUniqueDeck()
+    G.uniqueSetupReady = false
+    local uniqueDeck   = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
     local districtDeck = findDistrictDeck()
-    if not uniqueDeck   then log('WARNING: Unique districts deck not found'); return end
-    if not districtDeck then log('WARNING: District deck not found'); return end
+    if not uniqueDeck   then
+        log('WARNING: Unique districts deck not found')
+        G.uniqueSetupReady = true
+        return
+    end
+    if not districtDeck then
+        log('WARNING: District deck not found')
+        G.uniqueSetupReady = true
+        return
+    end
 
     -- Build set of names to keep.
     local function normName(s) return normCardName(s) end
@@ -4082,7 +4146,7 @@ function setupUniqueDistricts()
             if sel then keepNames[normName(name)] = true end
         end
     elseif umode == 'alluniques' then
-        for _, c in ipairs(uniqueDeck.getObjects()) do keepNames[normName(c.name)] = true end
+        for _, name in ipairs(ALL_UNIQUE_NAMES) do keepNames[normName(name)] = true end
     else
         -- Default: use scenario uniques
         local s = SCENARIOS[G.scenarioIndex]
@@ -4095,7 +4159,7 @@ function setupUniqueDistricts()
     -- Unselected uniques stay in the unique deck so reset/replay can rebuild cleanly.
     local allCards = {}
     for _, cardInfo in ipairs(uniqueDeck.getObjects() or {}) do
-        if keepNames[normName(cardInfo.name)] then
+        if districtDeckKindForName(cardInfo.name or '') == 'unique' and keepNames[normName(cardInfo.name)] then
             table.insert(allCards, cardInfo)
         end
     end
@@ -4108,9 +4172,30 @@ function setupUniqueDistricts()
         if #remaining == 0 then
             -- Shuffle the district deck after the selected unique cards have merged in.
             Wait.time(function()
-                local dd = getObjectFromGUID(GUID.districtCards)
-                if dd then dd.shuffle() end
+                local dd = getObjectFromGUID(GUID.districtCards) or findDistrictDeck()
+                if dd then
+                    -- A unique that missed the merge stays loose and can short the deal.
+                    for _, o in ipairs(getAllObjects()) do
+                        pcall(function()
+                            if (o.type == 'Card' or o.type == 'CardCustom')
+                               and districtDeckKindForName(o.getName() or '') then
+                                local held = false
+                                for _, color in ipairs(G.players or {}) do
+                                    local p = Player[color]
+                                    if p then
+                                        for _, h in ipairs(p.getHandObjects() or {}) do
+                                            if h.getGUID() == o.getGUID() then held = true end
+                                        end
+                                    end
+                                end
+                                if not held then dd.putObject(o) end
+                            end
+                        end)
+                    end
+                    dd.shuffle()
+                end
                 log('District deck ready: '..kept..(randomized and ' random' or '')..' unique districts added and shuffled.')
+                G.uniqueSetupReady = true
             end, 0.5)
             return
         end
@@ -4232,23 +4317,33 @@ function startGame()
     gatherAllCharTokens()
     setupSpecialMarkers()
 
-    -- Starting gold — wait for setupUniqueDistricts to finish (30 cards * 0.12s + 1s buffer)
-    local uniqueDelay = 30 * 0.12 + 1.5
-    for i,color in ipairs(G.players) do
-        local c = color
-        Wait.time(function() giveGold(c, 2) end, uniqueDelay + (i-1) * 1.5)
-    end
-    -- Deal district cards after unique districts shuffled and all gold dealt
-    -- Shuffle district deck then deal (unique districts already shuffled in by setupUniqueDistricts)
-    Wait.time(function()
-        local dd = findDistrictDeck()
-        if dd then dd.shuffle() end
+    -- Starting gold and the opening deal wait until unique cards have finished
+    -- moving. A fixed 30-card delay deals early if setup has to move more cards.
+    local function beginOpeningDeal()
+        local uniqueDelay = 0.4
+        for i,color in ipairs(G.players) do
+            local c = color
+            Wait.time(function() giveGold(c, 2) end, uniqueDelay + (i-1) * 1.5)
+        end
         Wait.time(function()
-            dealDistrictCards(4)
-            -- Rulebook p.3 / p.8: deal 4 starting cards (and 2 gold) BEFORE the first Selection Phase.
-            Wait.time(beginSelectionPhase, 1.0)
-        end, 0.5)
-    end, uniqueDelay + #G.players * 1.5)
+            local dd = findDistrictDeck()
+            if dd then dd.shuffle() end
+            Wait.time(function()
+                dealDistrictCards(4)
+                -- Rulebook p.3 / p.8: deal 4 starting cards (and 2 gold) BEFORE the first Selection Phase.
+                Wait.time(beginSelectionPhase, 1.0)
+            end, 0.5)
+        end, uniqueDelay + #G.players * 1.5)
+    end
+    local function waitForUniqueSetup(tries)
+        if G.resetting then return end
+        if G.uniqueSetupReady or tries >= 80 then
+            beginOpeningDeal()
+            return
+        end
+        Wait.time(function() waitForUniqueSetup(tries + 1) end, 0.15)
+    end
+    waitForUniqueSetup(0)
 
     -- Hide setup panel during game
     if setupHubShow then setupHubShow(false) else btn('setupPanel', false) end
@@ -4288,9 +4383,9 @@ end
 -- ============================================================
 
 function recountPhysicalGold()
-    -- Physically count Gold coins near each player's area and correct G.gold if drifted.
-    -- Beautify coins placed on district cards sit within the player's radius but are NOT
-    -- spendable gold — subtract them from the count before comparing.
+    -- G.gold is the spendable total. A short physical count means coins moved,
+    -- stacked, or left the seat radius — restore the coins and keep the tracked
+    -- value. Do not silently zero a player because the table scan found none.
     for _, color in ipairs(G.players or {}) do
         if color and color ~= '' then
         local p = PLAYER_POS[color]
@@ -4306,11 +4401,13 @@ function recountPhysicalGold()
                     end
                 end)
             end
-            -- Beautify markers are renamed away from "Gold", so only spendable coins are counted here.
-            local beautifyCoins = 0
-            if count ~= (G.gold[color] or 0) then
-                debugLog('Gold recount: '..color..' logged='..tostring(G.gold[color])..' physical='..count..' (excl. '..beautifyCoins..' beautify coins) → corrected.')
-                G.gold[color] = count
+            local tracked = G.gold[color] or 0
+            if count ~= tracked then
+                debugLog('Gold recount: '..color..' logged='..tostring(tracked)..' physical='..count..' — keeping tracked gold.')
+                log('Gold recount: '..color..' tracked '..tracked..'g, table '..count..'g. Keeping tracked gold.')
+                if count < tracked then
+                    takeFromBowl({x=p.x, y=p.y, z=p.z-4}, tracked - count)
+                end
             end
         end
         end -- if color
@@ -5164,6 +5261,56 @@ function onBtnReady(player)
         end
     end
 
+    -- A rejected confirm used to leave G.pendingChoice pointing at a card the
+    -- player had already returned. Prefer the pool card that is in hand now.
+    do
+        local lockInNow = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockInNow then
+            local handPool = {}
+            local handNow = Player[player.color] and Player[player.color].getHandObjects() or {}
+            for _, hobj in ipairs(handNow) do
+                pcall(function()
+                    if hobj.type == 'Deck' then
+                        local ok, contained = pcall(function() return hobj.getObjects() end)
+                        if ok and contained then
+                            for _, entry in ipairs(contained) do
+                                if contains(G.activeCharGuids, entry.guid) then
+                                    table.insert(handPool, entry.guid)
+                                end
+                            end
+                        end
+                    else
+                        local g = hobj.getGUID()
+                        if contains(G.activeCharGuids, g) then table.insert(handPool, g) end
+                    end
+                end)
+            end
+            if #handPool == 1 then
+                G.pendingChoice = handPool[1]
+            elseif #handPool == 0 and G.pendingChoice then
+                local pendingObj = obj(G.pendingChoice)
+                local stillHeldElsewhere = false
+                for _, other in ipairs(G.players or {}) do
+                    if other ~= player.color then
+                        local op = Player[other]
+                        if op then
+                            for _, h in ipairs(op.getHandObjects() or {}) do
+                                pcall(function()
+                                    if h.getGUID() == G.pendingChoice then stillHeldElsewhere = true end
+                                end)
+                            end
+                        end
+                    end
+                end
+                if stillHeldElsewhere or not contains(G.activeCharGuids, G.pendingChoice) or not pendingObj then
+                    G.pendingChoice = nil
+                end
+            elseif #handPool > 1 then
+                -- Leave pendingChoice; the extras check below rejects and clears it.
+            end
+        end
+    end
+
     if not G.pendingChoice then
         logTo(player.color, 'Select a character card first — click it on the table, or drag it into your hand, then click here.')
         return
@@ -5206,6 +5353,7 @@ function onBtnReady(player)
         local lockIn = (type(player) == 'table') and rawget(player, 'lockIn')
         if not lockIn then
             logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
+            G.pendingChoice = nil
             return
         end
         -- Popup Yes / timer lock-in named an explicit card: keep it, and let
@@ -5454,6 +5602,7 @@ function selectionPopupOnDrop(player_color, dropped_object)
         if G.selectionBusy or G.twoPlayerDiscardPending then return end
         if not contains(G.activeCharGuids or {}, guid) then return end
         local where = locateEligible(player_color, guid)
+        if G.pendingChoice == guid then G.pendingChoice = nil end
         if where then
             showPopup(player_color, guid, where)
         elseif popup.guid == guid then
@@ -10306,6 +10455,11 @@ local function blackmailerReveal(revealerColor)
         logTo(revealerColor, 'BLACKMAIL: '..targetColor..' was your fake target. No gold taken.')
     end
     updateGoldUI()
+    if (G.buildLimit or 1) == 0 then
+        setStatus(targetColor..': blackmail resolved. Use ability,\nthen End Turn.')
+    else
+        setStatus(targetColor..': blackmail resolved. Use ability,\nbuild, then End Turn.')
+    end
 end
 
 local function blackmailerPass()
@@ -10313,6 +10467,11 @@ local function blackmailerPass()
     if not pending then return end
     G.blackmailRefusalPending = nil
     printToAll('🖤  Blackmailer chooses not to reveal '..pending.color.."'s marker.",{0.6,0.6,0.6})
+    if (G.buildLimit or 1) == 0 then
+        setStatus(pending.color..': blackmail resolved. Use ability,\nthen End Turn.')
+    else
+        setStatus(pending.color..': blackmail resolved. Use ability,\nbuild, then End Turn.')
+    end
 end
 
 function promptBlackmailerReveal(blackmailerColor, refusedColor)

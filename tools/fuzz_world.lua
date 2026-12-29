@@ -137,8 +137,31 @@ local function makeObject(spec)
         dropFromHand(o)
         detachFromContainers(o)
         if o.type ~= 'Card' then return end
-        -- Simulate TTS physics merge when a district card lands on/under the deck.
+        -- Simulate TTS physics merge when a district card lands on/under a deck.
+        -- Unique cards prefer the unique home deck. The two anchors are close, so
+        -- a unique card returned home must not fall into the district deck.
         if DISTRICT_NAMES[o.name] then
+            local uniqueDeck = nil
+            for _, candidate in ipairs(objects) do
+                if (candidate.type == 'Deck' or candidate.type == 'DeckCustom') and candidate.contents then
+                    local onlyUnique = #candidate.contents > 0
+                    for _, rec in ipairs(candidate.contents) do
+                        if not DISTRICT_NAMES[rec.name] or STANDARD_COUNTS[rec.name] then onlyUnique = false end
+                    end
+                    if candidate.guid == 'd0d04b' or onlyUnique or candidate.name == 'Deck' then
+                        uniqueDeck = uniqueDeck or candidate
+                    end
+                end
+            end
+            local isUnique = DISTRICT_NAMES[o.name] and not STANDARD_COUNTS[o.name]
+            if isUnique and uniqueDeck and uniqueDeck.contents then
+                local dx = o.pos.x - uniqueDeck.pos.x
+                local dz = o.pos.z - uniqueDeck.pos.z
+                if (dx * dx + dz * dz) <= 4 and math.abs(o.pos.y - uniqueDeck.pos.y) <= 2.5 then
+                    uniqueDeck.putObject(o)
+                    return
+                end
+            end
             local dd = byGuid['562430']
             if dd and dd.contents then
                 local dx = o.pos.x - dd.pos.x
@@ -384,7 +407,14 @@ function World.install()
     function broadcastToColor(msg) table.insert(logs, tostring(msg)) end
     function log(msg) table.insert(logs, tostring(msg)) end
     function spawnObject(params)
-        return makeObject({name=params.name or params.type, type=params.type or 'Card', pos=params.position})
+        params = params or {}
+        local typ = params.type or 'Card'
+        return makeObject({
+            name = params.name or typ,
+            type = typ,
+            pos = params.position,
+            contents = (typ == 'Deck' or typ == 'Bag') and {} or nil,
+        })
     end
     MusicPlayer = MusicPlayer or {}
     MusicPlayer.play = function() end

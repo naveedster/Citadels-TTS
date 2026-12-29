@@ -165,7 +165,7 @@ do
             local ok, readyErr = pcall(onBtnReady, stub)
             check('Ready with Player userdata does not throw on lockIn', ok, tostring(readyErr))
             check('extra character cards still block a normal Ready click',
-                ok and G.pendingChoice == g1 and G.phase == 'SELECTION',
+                ok and G.pendingChoice == nil and G.phase == 'SELECTION' and G.chosenBy[color] == nil,
                 'pending=' .. tostring(G.pendingChoice) .. ' phase=' .. tostring(G.phase))
             -- Popup / timer lock-in still passes a plain table with lockIn.
             local ok2, lockErr = pcall(onBtnReady, {color = color, lockIn = true})
@@ -204,6 +204,154 @@ do
         onBtnAbility2({color = 'White', host = true})
         local refused = UI.getValue('txtStatus') or ''
         check('Refuse blackmail updates status', refused:find('Resolve blackmail', 1, true) == nil and refused:find('refused blackmail', 1, true) ~= nil, refused)
+
+        G.blackmailRefusalPending = {color = 'White', charGuid = G.currentChar}
+        G.blackmailerColor = 'Red'
+        G.buildLimit = 1
+        UI.setValue('txtStatus', 'White refused blackmail.\nWaiting for the Blackmailer, then use ability and build.')
+        onChat('!pass', {color = 'Red', host = false})
+        local resolved = UI.getValue('txtStatus') or ''
+        check('Blackmailer pass updates status', resolved:find('Waiting for the Blackmailer', 1, true) == nil and resolved:find('blackmail resolved', 1, true) ~= nil, resolved)
+    end
+end
+
+-- Stale pending choice must not beat the card still in hand.
+do
+    local World, G, err = loadWorld({'White', 'Red'})
+    check('stale-choice world loads', World ~= nil, err)
+    if World then
+        G.setupMode = 'manual'
+        G.manualSelection = {'563dd6', 'dff2e7', '0c6b16', 'af751d', 'a5b07c', '0b991f', '9281ca', 'b5cb6b', nil}
+        G.includeRank9 = false
+        G.bots = {}
+        onBtnStart({color = 'White', host = true})
+        local fok, ferr = World.flush(30000)
+        check('stale-choice game reaches selection', fok and G.phase == 'SELECTION', tostring(ferr))
+        local color = G.selectionOrder and G.selectionOrder[G.selectionStep]
+        local king, alchemist = 'af751d', '0b991f'
+        local function inPool(guid)
+            for _, g in ipairs(G.activeCharGuids or {}) do if g == guid then return true end end
+            return false
+        end
+        check('King and Alchemist are in the pool', color and inPool(king) and inPool(alchemist), tostring(color))
+        if color and inPool(king) and inPool(alchemist) then
+            local hands = World.hands()
+            hands[color] = hands[color] or {}
+            local function hold(guid)
+                local card = World.byGuid(guid)
+                card.heldBy = color
+                table.insert(hands[color], card)
+            end
+            local function release(guid)
+                local card = World.byGuid(guid)
+                card.heldBy = nil
+                for i = #hands[color], 1, -1 do if hands[color][i] == card then table.remove(hands[color], i) end end
+            end
+            hold(alchemist); hold(king)
+            G.pendingChoice = alchemist
+            onBtnReady({color = color, host = color == 'White'})
+            check('rejected confirm clears the stale choice', G.pendingChoice == nil and G.chosenBy[color] == nil,
+                'pending=' .. tostring(G.pendingChoice))
+            release(alchemist)
+            G.pendingChoice = alchemist
+            onBtnReady({color = color, host = color == 'White'})
+            local chosen = G.chosenBy[color] or G.chosenBy2[color]
+            check('confirm uses the card still in hand', chosen == king, 'chosen=' .. tostring(chosen) .. ' pending=' .. tostring(G.pendingChoice))
+        end
+    end
+end
+
+-- Destroyed unique deck: two resets must restore 54+30 and deal 4 each.
+do
+    local World, G, err = loadWorld({'White', 'Red'})
+    check('reset world loads', World ~= nil, err)
+    if World then
+        G.setupMode = 'scenario'
+        G.scenarioIndex = 1
+        G.uniqueMode = 'alluniques'
+        G.randomizeUniques = false
+        G.bots = {}
+        local function districtCount()
+            local d = World.byGuid('562430')
+            return d and d.contents and #d.contents or -1
+        end
+        local function uniqueCount()
+            local n = 0
+            for _, o in ipairs(World.objects()) do
+                if o.type == 'Deck' and o.contents and o.guid ~= '562430' then
+                    local pure = #o.contents > 0
+                    for _, rec in ipairs(o.contents) do
+                        if rec.name == 'Manor' or rec.name == 'Castle' then pure = false end
+                    end
+                    if pure then n = math.max(n, #o.contents) end
+                end
+            end
+            return n
+        end
+        local function looseCount()
+            local n = 0
+            for _, c in ipairs(World.districtCards()) do if c.zone == 'table' then n = n + 1 end end
+            return n
+        end
+        local function destroyEmptyUniqueDecks()
+            for _, o in ipairs(World.objects()) do
+                if o.type == 'Deck' and o.guid ~= '562430' and o.contents and #o.contents == 0 then
+                    o.destruct()
+                end
+            end
+        end
+        for pass = 1, 2 do
+            onBtnStart({color = 'White', host = true})
+            local fok, ferr = World.flush(40000)
+            check('all-uniques start ' .. pass .. ' deals 4 and 4',
+                fok and #(World.hands().White or {}) == 4 and #(World.hands().Red or {}) == 4,
+                tostring(ferr) .. ' W=' .. #(World.hands().White or {}) .. ' R=' .. #(World.hands().Red or {}))
+            local added = nil
+            for _, line in ipairs(World.logs()) do
+                local n = tostring(line):match('District deck ready: (%d+) unique districts added')
+                if n then added = tonumber(n) end
+            end
+            check('start ' .. pass .. ' adds 30 uniques', added == 30, 'added=' .. tostring(added))
+            check('start ' .. pass .. ' leaves no loose district card', looseCount() == 0, 'loose=' .. looseCount())
+            destroyEmptyUniqueDecks()
+            onBtnResetGame({color = 'White', host = true})
+            local rok, rerr = World.flush(40000)
+            check('reset ' .. pass .. ' restores 54 basics and 30 uniques',
+                rok and districtCount() == 54 and uniqueCount() == 30 and #(World.hands().White or {}) == 0,
+                tostring(rerr) .. ' district=' .. districtCount() .. ' unique=' .. uniqueCount())
+        end
+    end
+end
+
+-- Tracked gold stays authoritative when the table scan finds no coins.
+do
+    local World, G, err = loadWorld({'White', 'Red', 'Orange'})
+    check('gold world loads', World ~= nil, err)
+    if World then
+        G.setupMode = 'scenario'
+        G.scenarioIndex = 1
+        G.bots = {}
+        onBtnStart({color = 'White', host = true})
+        World.flush(40000)
+        G.players = {'White', 'Red', 'Orange'}
+        G.gold.Orange = 4
+        for _, o in ipairs(World.objects()) do
+            if o.name == 'Gold' then
+                o.setPosition({x = 0, y = 1, z = 0})
+            end
+        end
+        recountPhysicalGold()
+        World.flush(2000)
+        check('recount does not zero tracked gold', (G.gold.Orange or 0) == 4, 'gold=' .. tostring(G.gold.Orange))
+        local near = 0
+        local p = {x = -45.92, z = -14.17}
+        for _, o in ipairs(World.objects()) do
+            if o.name == 'Gold' and not o.inDeck and not o.inBag then
+                local dx, dz = o.pos.x - p.x, o.pos.z - p.z
+                if math.sqrt(dx * dx + dz * dz) <= 14 then near = near + 1 end
+            end
+        end
+        check('recount restores Orange coins to the seat', near >= 4, 'near=' .. near)
     end
 end
 
