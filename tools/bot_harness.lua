@@ -333,9 +333,109 @@ local function runMatchup(label, diffs, games)
     return wins, scores, counts, errN
 end
 
+local function failRule(msg)
+    io.stderr:write('RULE CHECK FAIL: ' .. msg .. '\n')
+    os.exit(2)
+end
+
+local function checkSelectionRules()
+    print('Selection / setup rule checks')
+    if type(selectionFaceUpDiscardCount) ~= 'function'
+       or type(selectionLastPlayerGetsFaceDown) ~= 'function'
+       or type(selectionRandomMidDiscard) ~= 'function' then
+        failRule('selection helpers missing')
+    end
+
+    local eight = {
+        [1]='563dd6',[2]='dff2e7',[3]='0c6b16',[4]='af751d',
+        [5]='a5b07c',[6]='805c3c',[7]='9281ca',[8]='b5cb6b',
+    }
+    local nine = {}
+    for r,g in pairs(eight) do nine[r]=g end
+    nine[9] = '5ba6d2' -- Artist
+
+    local expect8 = {[2]=0,[3]=0,[4]=2,[5]=1,[6]=0,[7]=0,[8]=0}
+    local expect9 = {[2]=0,[3]=0,[4]=3,[5]=2,[6]=1,[7]=0,[8]=0}
+    for pc=2,8 do
+        G.playerCount = pc
+        G.gameCast = eight
+        local got = selectionFaceUpDiscardCount()
+        if got ~= expect8[pc] then
+            failRule(string.format('8-char %dp face-up=%s expected %s', pc, tostring(got), tostring(expect8[pc])))
+        end
+        G.gameCast = nine
+        got = selectionFaceUpDiscardCount()
+        if got ~= expect9[pc] then
+            failRule(string.format('9-char %dp face-up=%s expected %s', pc, tostring(got), tostring(expect9[pc])))
+        end
+    end
+
+    G.playerCount = 7; G.gameCast = eight
+    if not selectionLastPlayerGetsFaceDown() then failRule('7p + 8 chars should use last-player face-down rule') end
+    G.gameCast = nine
+    if selectionLastPlayerGetsFaceDown() then failRule('7p + 9 chars must NOT use last-player face-down rule') end
+    G.playerCount = 8; G.gameCast = nine
+    if not selectionLastPlayerGetsFaceDown() then failRule('8p + 9 chars should use last-player face-down rule') end
+    G.playerCount = 6; G.gameCast = nine
+    if selectionLastPlayerGetsFaceDown() then failRule('6p should not use last-player face-down rule') end
+
+    -- Rank 4 may be discarded face-down; never face-up. Counts must match the tables.
+    local savedAdvance = advanceSelection
+    advanceSelection = function() end
+    local king = 'af751d'
+    local sawKingFaceDown = false
+    for trial=1,80 do
+        G.playerCount = 4
+        G.gameCast = nine
+        G.faceUpDiscards = {}
+        G.faceDownDiscardGuid = nil
+        G.activeCharGuids = {}
+        doDiscardPhase()
+        local fu = 0
+        for guid,_ in pairs(G.faceUpDiscards) do
+            fu = fu + 1
+            if guid == king then failRule('King discarded face-up') end
+        end
+        if fu ~= 3 then failRule('4p + 9 chars expected 3 face-up, got '..fu) end
+        if not G.faceDownDiscardGuid then failRule('missing face-down discard') end
+        if G.faceDownDiscardGuid == king then sawKingFaceDown = true end
+        if G.faceUpDiscards[G.faceDownDiscardGuid] then failRule('same card discarded face-up and face-down') end
+        -- 9 - 3 face-up - 1 face-down = 5 to draft
+        if #G.activeCharGuids ~= 5 then failRule('4p + 9 chars pool size '..#G.activeCharGuids) end
+    end
+    if not sawKingFaceDown then
+        failRule('King never appeared as the face-down discard in 80 trials (should be allowed)')
+    end
+
+    G.playerCount = 7
+    G.gameCast = nine
+    G.faceUpDiscards = {}
+    doDiscardPhase()
+    if next(G.faceUpDiscards) ~= nil then failRule('7p + 9 chars should discard 0 face-up') end
+    if #G.activeCharGuids ~= 8 then failRule('7p + 9 chars pool size '..#G.activeCharGuids) end
+
+    G.playerCount = 8
+    G.gameCast = nine
+    doDiscardPhase()
+    if #G.activeCharGuids ~= 8 then failRule('8p + 9 chars pool size '..#G.activeCharGuids) end
+    if not G.faceDownDiscardGuid then failRule('8p must still discard 1 face-down') end
+
+    G.activeCharGuids = {'a','b','c','d','e'}
+    local discarded = selectionRandomMidDiscard()
+    if not discarded then failRule('3p random mid discard returned nil') end
+    if #G.activeCharGuids ~= 4 then failRule('3p random mid discard should leave 4 cards') end
+    for _,g in ipairs(G.activeCharGuids) do
+        if g == discarded then failRule('discarded card still in pool') end
+    end
+
+    advanceSelection = savedAdvance
+    print('  selection rule checks: pass')
+end
+
 local games = tonumber(arg[1]) or 80
 print('Citadels bot harness')
 print('Loaded Global.lua; BOT profiles: easy/normal/hard')
+checkSelectionRules()
 
 -- Homogeneous tables
 runMatchup('all Easy', {'easy','easy','easy','easy'}, games)

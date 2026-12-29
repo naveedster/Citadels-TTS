@@ -1400,6 +1400,17 @@ local function resolveCast()
             if not r9 then log('Rank 9 auto-assigned for '..n..'-player game: '..CHAR_NAME[cast[9]]) end
         elseif G.includeRank9 and r9 then
             cast[9]=r9
+        elseif G.includeRank9 and s.rank9 and REQUIRES_5P[s.rank9] and n<5 then
+            -- p.9: Queen cannot be used with 3–4 players; substitute Artist or Tax Collector
+            -- when Rank 9 is included (4p optional toggle). 3p is already handled above.
+            local pool={}
+            for _,g in ipairs(RANKS[9]) do
+                if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+            end
+            if #pool>0 then
+                cast[9]=pool[math.random(#pool)]
+                log('Queen cannot be used with '..n..' players — Rank 9 replaced with '..CHAR_NAME[cast[9]]..'.')
+            end
         end
         -- If rank 9 was forced off by toggle and it's not a 3/8p game, cast[9] stays nil
 
@@ -3003,6 +3014,10 @@ function refreshScenarioDisplay()
     end
     if s.rank9 then
         local suffix = G.includeRank9 and '' or ' (disabled)'
+        local n = #configuredPlayerList()
+        if s.rank9==GUID.queen and n<5 and (G.includeRank9 or n==3 or n==8) then
+            suffix = ' → Artist or Tax Collector (Queen needs 5+ players)'
+        end
         table.insert(lines,'R9: '..CHAR_NAME[s.rank9]..suffix)
     else
         table.insert(lines,'R9: — (none in this scenario)')
@@ -3972,7 +3987,11 @@ function startGame()
     Wait.time(function()
         local dd = findDistrictDeck()
         if dd then dd.shuffle() end
-        Wait.time(function() dealDistrictCards(4) end, 0.5)
+        Wait.time(function()
+            dealDistrictCards(4)
+            -- Rulebook p.3 / p.8: deal 4 starting cards (and 2 gold) BEFORE the first Selection Phase.
+            Wait.time(beginSelectionPhase, 1.0)
+        end, 0.5)
     end, uniqueDelay + #G.players * 1.5)
 
     -- Hide setup panel during game
@@ -3995,7 +4014,6 @@ function startGame()
     })
     MusicPlayer.play()
 
-    Wait.time(beginSelectionPhase, 1.5)
 end
 
 function dealDistrictCards(count)
@@ -4348,6 +4366,54 @@ function setupSpecialMarkers()
     end
 end
 
+-- Official selection discard tables.
+-- 8 characters: rulebook p.3.  9 characters: rulebook p.8.
+-- 2p/3p: 0 face-up, 1 face-down (p.7). Rank 4 cannot be discarded face-up (p.3)
+-- but MAY be discarded face-down.
+function selectionUsesNineCharacters()
+    return G.gameCast ~= nil and G.gameCast[9] ~= nil
+end
+
+function selectionFaceUpDiscardCount()
+    local pc = G.playerCount or 0
+    if pc <= 3 then return 0 end
+    if selectionUsesNineCharacters() then
+        return ({[4]=3,[5]=2,[6]=1,[7]=0,[8]=0})[pc] or 0
+    end
+    return ({[2]=0,[3]=0,[4]=2,[5]=1,[6]=0,[7]=0,[8]=0})[pc] or 0
+end
+
+function selectionLastPlayerGetsFaceDown()
+    -- 7p special rule applies only with 8 characters (p.3 *). With 9 characters
+    -- the * moves to 8 players (p.8 *). 8p always uses 9 characters.
+    local pc = G.playerCount or 0
+    if pc == 8 then return true end
+    if pc == 7 then return not selectionUsesNineCharacters() end
+    return false
+end
+
+-- 3-player p.7: after each player has chosen one card, the third player
+-- randomly discards one of the remaining five cards face-down.
+function selectionRandomMidDiscard()
+    if not G.activeCharGuids or #G.activeCharGuids == 0 then return nil end
+    local discard = G.activeCharGuids[math.random(#G.activeCharGuids)]
+    removeValue(G.activeCharGuids, discard)
+    local dc = obj(discard)
+    if dc then
+        pcall(function()
+            dc.setRotation({0,0,180})
+            liftThenPlace(dc, {
+                x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
+                y=DISCARD_DOWN_POS.y,
+                z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
+            })
+        end)
+    end
+    printToAll('3-player rule: one remaining character card was randomly discarded face-down.', {0.9,0.8,0.5})
+    debugLog('3p random mid-round discard guid='..tostring(discard))
+    return discard
+end
+
 function doDiscardPhase()
     if G.resetting then return end
     -- Pool = all cast characters that are valid this game
@@ -4358,22 +4424,9 @@ function doDiscardPhase()
     end
     shuffle(pool)
 
-    local faceUpCount=({[2]=0,[3]=0,[4]=2,[5]=1,[6]=0,[7]=0,[8]=0})[G.playerCount] or 0
+    local faceUpCount=selectionFaceUpDiscardCount()
 
-    -- 1 face-down discard (never rank 4)
-    G.faceDownDiscardGuid = nil
-    for i,guid in ipairs(pool) do
-        if CHAR_RANK[guid]~=4 then
-            local card=obj(guid)
-            if card then pcall(function()
-                card.setRotation({0,0,180}); liftThenPlace(card, DISCARD_DOWN_POS)
-            end) end
-            G.faceDownDiscardGuid = guid
-            table.remove(pool,i); break
-        end
-    end
-
-    -- Face-up discards (never rank 4)
+    -- Face-up discards first (never rank 4), matching the rulebook order.
     G.faceUpDiscards = G.faceUpDiscards or {}
     for k in pairs(G.faceUpDiscards) do G.faceUpDiscards[k] = nil end
     local fuDone=0; local i=1
@@ -4390,7 +4443,21 @@ function doDiscardPhase()
         else i=i+1 end
     end
 
+    -- Then 1 face-down discard. Rank 4 is allowed here (p.3 only bans face-up).
+    G.faceDownDiscardGuid = nil
+    if #pool > 0 then
+        local guid = pool[1]
+        local card=obj(guid)
+        if card then pcall(function()
+            card.setRotation({0,0,180}); liftThenPlace(card, DISCARD_DOWN_POS)
+        end) end
+        G.faceDownDiscardGuid = guid
+        table.remove(pool,1)
+    end
+
     G.activeCharGuids=pool
+    local castN = selectionUsesNineCharacters() and 9 or 8
+    log('Selection discards: '..fuDone..' face-up, 1 face-down ('..castN..' characters, '..tostring(G.playerCount)..' players). '..#G.activeCharGuids..' cards to draft.')
     debugLog('Discarded '..fuDone..' face-up, 1 face-down. '..#G.activeCharGuids..' in selection pool.')
     advanceSelection()
 end
@@ -4400,14 +4467,15 @@ function advanceSelection()
     if selectionPopupHide then selectionPopupHide() end   -- never carry a popup across steps / into TURN
     G.selectionStep=G.selectionStep+1
 
-    -- 7-player rule (step 7) and 8-player rule (step 8):
+    -- Last-player special rule: 7p with 8 characters (p.3), 8p with 9 characters (p.8).
+    -- 7p with 9 characters does NOT use this rule — Player 7 already receives 2 cards.
     -- The last player receives the remaining pool card(s) PLUS the face-down discard.
     -- Add the face-down discard back into activeCharGuids so it gets spread to them.
     -- NOTE: we add the GUID unconditionally even if obj() returns nil (card may be inside a
     -- deck, in which case obj() returns nil but the GUID is still valid). The deck-extraction
     -- loop below will find and free it from any deck it ended up in.
-    local isLastPlayerSpecial = (G.playerCount==7 and G.selectionStep==7)
-                              or (G.playerCount==8 and G.selectionStep==8)
+    local isLastPlayerSpecial = selectionLastPlayerGetsFaceDown()
+                              and G.selectionStep==G.playerCount
     if isLastPlayerSpecial and G.faceDownDiscardGuid then
         table.insert(G.activeCharGuids, G.faceDownDiscardGuid)
         -- Try to set rotation if the card is directly accessible
@@ -4866,7 +4934,8 @@ function onBtnReady(player)
         end)
     end
     -- On second picks (2p steps 3-4, 3p steps 4-6) player already holds their first card.
-    -- On 7p step 7 / 8p step 8 the player holds the pool card AND the face-down discard (2 cards).
+    -- On the last pick of 7p (8 chars) / 8p (9 chars) the player holds the pool card
+    -- AND the face-down discard (2 cards). 7p with 9 chars still sees 2 pool cards.
     local isSecondPick = (G.playerCount==2 and G.selectionStep>2)
                       or (G.playerCount==3 and G.selectionStep>3)
                       or (G.playerCount==7 and G.selectionStep==7)
@@ -4946,11 +5015,19 @@ function onBtnReady(player)
     logTo(player.color, 'You chose '..charName..'. Your secret is safe!')
     debugLog(player.color..' has chosen their character (step '..G.selectionStep..').')
 
-    -- 2p: after steps 2 and 3 the picker discards one card face-down.
-    -- 3p: after step 3 (P3's first pick) P3 discards one card face-down.
+    -- 2p: after steps 2 and 3 the picker chooses one card to discard face-down (p.7).
+    -- 3p: after step 3 (P3's first pick) one remaining card is discarded at random (p.7).
     local needsMidDiscard = (G.playerCount==2 and (G.selectionStep==2 or G.selectionStep==3))
                          or (G.playerCount==3 and G.selectionStep==3)
     if needsMidDiscard then
+        if G.playerCount==3 then
+            Wait.time(function()
+                selectionRandomMidDiscard()
+                G.selectionBusy = false
+                advanceSelection()
+            end, 0.6)
+            return
+        end
         Wait.time(function()
             G.selectionBusy = false
             G.twoPlayerDiscardPending = true
@@ -12784,19 +12861,24 @@ function botDoSelection(color)
                 Wait.time(function() G.twoPlayerDiscardPending=false; advanceSelection() end, 0.3)
                 return
             end
-            local discardChoice = BOT and BOT.chooseDiscardCharacter and BOT.chooseDiscardCharacter(color, G.activeCharGuids)
-            local discard = (discardChoice and discardChoice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
-            removeValue(G.activeCharGuids, discard)
-            local dc = obj(discard)
-            if dc then
-                pcall(function()
-                    dc.setRotation({0,0,180})
-                    liftThenPlace(dc, {
-                        x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
-                        y=DISCARD_DOWN_POS.y,
-                        z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
-                    })
-                end)
+            -- 3p mid-round discard is random (p.7). 2p bots choose, matching the human rule.
+            if G.playerCount==3 then
+                selectionRandomMidDiscard()
+            else
+                local discardChoice = BOT and BOT.chooseDiscardCharacter and BOT.chooseDiscardCharacter(color, G.activeCharGuids)
+                local discard = (discardChoice and discardChoice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
+                removeValue(G.activeCharGuids, discard)
+                local dc = obj(discard)
+                if dc then
+                    pcall(function()
+                        dc.setRotation({0,0,180})
+                        liftThenPlace(dc, {
+                            x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
+                            y=DISCARD_DOWN_POS.y,
+                            z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
+                        })
+                    end)
+                end
             end
             G.selectionBusy = false
             G.twoPlayerDiscardPending = false
