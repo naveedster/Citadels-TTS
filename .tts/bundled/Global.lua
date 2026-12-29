@@ -6444,7 +6444,9 @@ local function removeDistrictFromCity(color, distName, dCost, dType, preserveBea
     G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - dCost)
     -- Remove beauty bonus if this district was beautified
     local beautifyCoinGuid = nil
+    local wasBeautified = false
     if G.beautified and G.beautified[color] and G.beautified[color][distName] then
+        wasBeautified = true
         G.beautified[color][distName] = nil
         G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - 1)
         if G.beautifyCoins and G.beautifyCoins[color] then
@@ -6458,9 +6460,16 @@ local function removeDistrictFromCity(color, distName, dCost, dType, preserveBea
         end
     end
     -- Remove from cityCosts list (used by Basilica odd-cost scoring).
-    -- Beautified districts store baseCost+1, so try the recorded cost and ±1.
+    -- Beautified districts store baseCost+1. Prefer that recorded cost first so a
+    -- same-printed-cost neighbor is not removed instead of the beautified card.
     if G.cityCosts and G.cityCosts[color] then
-        local candidates = {dCost, (dCost or 0) + 1, math.max(0, (dCost or 0) - 1)}
+        local printed = dCost or 0
+        local candidates
+        if wasBeautified then
+            candidates = {printed + 1, printed, math.max(0, printed - 1)}
+        else
+            candidates = {printed, printed + 1, math.max(0, printed - 1)}
+        end
         local removedCost = false
         for _, want in ipairs(candidates) do
             if removedCost then break end
@@ -6750,12 +6759,8 @@ function onBtnDistrictArmory(player)
     if not hasUnique(color,'Armory') then return end
     if G.armoryUsed then logTo(color,'Armory already used this turn!'); return end
     G.armoryUsed = true
-    cityRemoveDistrictName(color, 'Armory')
-    removeCityCompletion(color, 'Armory')
-    G.cityScore[color] = math.max(0,(G.cityScore[color] or 0)-3)
-    G.buildTypes[color] = G.buildTypes[color] or {}
-    G.buildTypes[color]['unique'] = math.max(0,(G.buildTypes[color]['unique'] or 1)-1)
-    if G.uniqueBuilt and G.uniqueBuilt[color] then G.uniqueBuilt[color]['Armory'] = nil end
+    -- Keep cityCosts / Basilica / beautify in sync with the sacrificed Armory.
+    removeDistrictFromCity(color, 'Armory', 3, 'unique')
     local ap = PLAYER_POS[color]
     if ap then
         for _, o in ipairs(getAllObjects()) do
@@ -9409,6 +9414,7 @@ function handleRankPick(player, rank)
         end
         if beautifyCoinGuid then
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
+            bumpBeautifiedCityCost(player.color, distName)
             transferBeautifyCoin(beautifyCoinGuid, player.color, distName)
         end
         -- Move the seized district into its exact city slot so it cannot stack on
@@ -9600,6 +9606,7 @@ function handleRankPick(player, rank)
         end
         if theirBeautifyCoin then
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
+            bumpBeautifiedCityCost(player.color, theirDistrict)
             transferBeautifyCoin(theirBeautifyCoin, player.color, theirDistrict)
         end
         -- Add myDistrict to target's city
@@ -9619,6 +9626,7 @@ function handleRankPick(player, rank)
         end
         if myBeautifyCoin then
             G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + 1
+            bumpBeautifiedCityCost(dTarget, myDistrict)
             transferBeautifyCoin(myBeautifyCoin, dTarget, myDistrict)
         end
 
@@ -14419,13 +14427,8 @@ local function botUseUniqueAbilities(color, onDone)
         local theirScore = target and (G.cityScore[target] or 0) or 0
         if target and target ~= G.bishopColor and theirScore > myScore then
             G.armoryUsed = true
-            -- Remove Armory from city state
-            cityRemoveDistrictName(color, 'Armory')
-            removeCityCompletion(color, 'Armory')
-            G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - 3)
-            G.buildTypes[color] = G.buildTypes[color] or {}
-            G.buildTypes[color]['unique'] = math.max(0, (G.buildTypes[color]['unique'] or 1) - 1)
-            if G.uniqueBuilt and G.uniqueBuilt[color] then G.uniqueBuilt[color]['Armory'] = nil end
+            -- Keep cityCosts / Basilica / beautify in sync with the sacrificed Armory.
+            removeDistrictFromCity(color, 'Armory', 3, 'unique')
             -- Move Armory card to deck
             local ap = PLAYER_POS[color]
             if ap then
@@ -16533,6 +16536,7 @@ local function botDoCharacterAbility(color, onDone)
                 end
                 if theirBeautifyCoin then
                     G.cityScore[color] = (G.cityScore[color] or 0) + 1
+                    bumpBeautifiedCityCost(color, theirDist)
                     transferBeautifyCoin(theirBeautifyCoin, color, theirDist)
                 end
                 -- Give myDist to target
@@ -16551,6 +16555,7 @@ local function botDoCharacterAbility(color, onDone)
                 end
                 if myBeautifyCoin then
                     G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + 1
+                    bumpBeautifiedCityCost(dTarget, myDist)
                     transferBeautifyCoin(myBeautifyCoin, dTarget, myDist)
                 end
                 printToAll('🤝  '..color..' (Bot/Diplomat) swaps '..myDist..' → '..theirDist..' with '..dTarget..'!',{0.4,0.9,0.9})
@@ -16623,6 +16628,7 @@ local function botDoCharacterAbility(color, onDone)
                 printToAll('🏇  '..color..' (Bot/Marshal) seizes '..bestName..' from '..mTarget..'!',{0.4,0.9,0.5})
                 if beautifyCoinGuid then
                     G.cityScore[color] = (G.cityScore[color] or 0) + 1
+                    bumpBeautifiedCityCost(color, bestName)
                     transferBeautifyCoin(beautifyCoinGuid, color, bestName)
                 end
                 -- Move the seized district card into the Marshal's visible city row.

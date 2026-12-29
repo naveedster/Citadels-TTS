@@ -87,20 +87,21 @@ G.cityNames.Red = {}
 G.cityCosts.Red = {}
 G.currentChar = GUID_TAX
 G.currentColor = 'Red'
-G.gold.Red = 5
+-- Printed costs: Harbor 4, Town Hall 5. onDistrictBuilt resets to DISTRICT_DATA.
+G.gold.Red = 10
 G.buildCount = 0
 G.buildLimit = 1
 local before = G.gold.Red
 onDistrictBuilt({ color='Red', cost=1, districtType='trade', districtName='Harbor' })
-check('tax collector pays no tax on their own turn', G.gold.Red == before - 1, 'gold=' .. tostring(G.gold.Red))
+check('tax collector pays no tax on their own turn', G.gold.Red == before - 4, 'gold=' .. tostring(G.gold.Red))
 
 G.currentChar = GUID_ARCHITECT
-G.gold.Red = 5
+G.gold.Red = 10
 G.buildCount = 0
 G.buildLimit = 3
 before = G.gold.Red
 onDistrictBuilt({ color='Red', cost=1, districtType='trade', districtName='Town Hall' })
-check('same player pays tax when building as another character', G.gold.Red == before - 2, 'gold=' .. tostring(G.gold.Red))
+check('same player pays tax when building as another character', G.gold.Red == before - 6, 'gold=' .. tostring(G.gold.Red))
 
 -- Bank substitutes: empty bowl clones unlocked Gold so payouts still match G.gold.
 local world = {}
