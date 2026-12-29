@@ -1988,7 +1988,7 @@ function HUD.buildPickerXml(prefix, theme)
     local pal = HUD.palette(theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
-        '<Panel id="', x('pnlUiPicker'), '" width="300" height="248" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 40" color="', pal.picker, '">',
+        '<Panel id="', x('pnlUiPicker'), '" width="300" height="248" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 40" color="', pal.picker, '" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<VerticalLayout spacing="6" padding="12 12 12 12" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="4" preferredHeight="26" flexibleHeight="0" childForceExpandWidth="false">',
         '<Text fontSize="14" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">Your UI</Text>',
@@ -2731,6 +2731,7 @@ function buildUI()
        anchorMin="0 0" anchorMax="0 0"
        pivot="0 0"
        offsetMin="70 62" offsetMax="310 106"
+       allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
        color="#2A1C12F5" active="false">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
@@ -2748,6 +2749,7 @@ function buildUI()
        anchorMin="0.5 0.5" anchorMax="0.5 0.5"
        pivot="0.5 0.5"
        offsetMin="-240 -300" offsetMax="240 300"
+       allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
        color="#0a0a1aF0" active="false">
   <VerticalLayout spacing="6" padding="14 14 14 14" childAlignment="UpperCenter">
 
@@ -2796,6 +2798,7 @@ function buildUI()
        anchorMin="0.5 0.5" anchorMax="0.5 0.5"
        pivot="0.5 0.5"
        offsetMin="-210 40" offsetMax="210 190"
+       allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
        color="#0a0a1aF0" active="false">
   <VerticalLayout spacing="8" padding="14 14 12 12" childAlignment="UpperCenter">
     <Text fontSize="15" fontStyle="Bold" color="#FFD700"
