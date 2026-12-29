@@ -171,6 +171,28 @@ local function makeObject(spec)
                     return
                 end
             end
+            -- Real TTS turns two stacked cards into a deck. Do this when the
+            -- unique home deck was destroyed and the returned cards pile up.
+            if isUnique and not uniqueDeck then
+                for _, other in ipairs(objects) do
+                    if other ~= o and other.type == 'Card' and not other.inDeck and not other.inBag and not other.heldBy
+                       and DISTRICT_NAMES[other.name] and not STANDARD_COUNTS[other.name] then
+                        local dx = o.pos.x - other.pos.x
+                        local dz = o.pos.z - other.pos.z
+                        if (dx * dx + dz * dz) <= 2.25 then
+                            local deck = makeObject({
+                                name = 'Unique Deck',
+                                type = 'Deck',
+                                pos = {x = other.pos.x, y = other.pos.y, z = other.pos.z},
+                                contents = {},
+                            })
+                            deck.putObject(other)
+                            deck.putObject(o)
+                            return
+                        end
+                    end
+                end
+            end
         end
         -- Simulate TTS hand-zone capture.
         for _, color in ipairs(seated) do
@@ -409,11 +431,13 @@ function World.install()
     function spawnObject(params)
         params = params or {}
         local typ = params.type or 'Card'
+        -- Real TTS cannot spawn an empty Deck. Callers must adopt an existing card deck.
+        if typ == 'Deck' or typ == 'DeckCustom' then return nil end
         return makeObject({
             name = params.name or typ,
             type = typ,
             pos = params.position,
-            contents = (typ == 'Deck' or typ == 'Bag') and {} or nil,
+            contents = (typ == 'Bag') and {} or nil,
         })
     end
     MusicPlayer = MusicPlayer or {}

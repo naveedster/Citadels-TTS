@@ -220,6 +220,16 @@ do
         onChat('!flip', {color = 'Red', host = false})
         local revealed = UI.getValue('txtStatus') or ''
         check('Blackmailer reveal updates status', revealed:find('Waiting for the Blackmailer', 1, true) == nil and revealed:find('blackmail resolved', 1, true) ~= nil, revealed)
+
+        G.blackmailRefusalPending = {color = 'White', charGuid = G.currentChar}
+        G.blackmailerColor = 'Red'
+        G.targeting = 'blackmail_reveal'
+        G.gold.White = 4
+        UI.setValue('txtStatus', 'White refused blackmail.\nWaiting for the Blackmailer, then use ability and build.')
+        local pok, perr = pcall(handleRankPick, {color = 'Red', host = false}, 1)
+        local picked = UI.getValue('txtStatus') or ''
+        check('Blackmailer Reveal click does not crash', pok, tostring(perr))
+        check('Blackmailer Reveal click updates status', picked:find('Waiting for the Blackmailer', 1, true) == nil and picked:find('blackmail resolved', 1, true) ~= nil, picked)
     end
 end
 
@@ -376,6 +386,46 @@ do
             end
         end
         check('recount restores Orange coins to the seat', near >= 4, 'near=' .. near)
+    end
+end
+
+-- Several short seats in one recount must not steal each other's bowl coins.
+do
+    local World, G, err = loadWorld({'White', 'Red', 'Orange'})
+    check('multi-seat gold world loads', World ~= nil, err)
+    if World then
+        G.setupMode = 'scenario'
+        G.scenarioIndex = 1
+        G.bots = {}
+        onBtnStart({color = 'White', host = true})
+        World.flush(40000)
+        G.players = {'White', 'Red', 'Orange'}
+        G.gold.White = 3
+        G.gold.Red = 3
+        G.gold.Orange = 4
+        for _, o in ipairs(World.objects()) do
+            if o.name == 'Gold' then
+                o.setPosition({x = 0, y = 1, z = 0})
+            end
+        end
+        recountPhysicalGold()
+        World.flush(4000)
+        local seats = {
+            White = {x = 18.74, z = -27.75},
+            Red = {x = -19.95, z = -27.63},
+            Orange = {x = -45.92, z = -14.17},
+        }
+        for color, seat in pairs(seats) do
+            local near = 0
+            for _, o in ipairs(World.objects()) do
+                if o.name == 'Gold' and not o.inDeck and not o.inBag then
+                    local dx, dz = o.pos.x - seat.x, o.pos.z - seat.z
+                    if math.sqrt(dx * dx + dz * dz) <= 14 then near = near + 1 end
+                end
+            end
+            check(color .. ' physical gold matches tracked gold', near == (G.gold[color] or 0),
+                'near=' .. near .. ' tracked=' .. tostring(G.gold[color]))
+        end
     end
 end
 

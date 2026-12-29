@@ -53,6 +53,24 @@ Checked against `main` and PRs #6–#15. All three bugs below are already on `ma
 - **Fix:** keep tracked gold, log both counts, and restore missing coins from the bowl.
 - **Check:** the harness moves Orange’s coins off the seat, recounts, and expects tracked gold to stay 4 with coins restored.
 
+### Reset Start logged 0 unique districts
+
+- **Source:** the unique-deck rebuild on this branch and on PR #6.
+- **Cause:** after the first reset, `ensureUniqueHomeDeck` spawned an empty Deck and stored its GUID. Real TTS cannot create an empty Deck, and the returned unique cards formed a separate deck beside that placeholder, so Start counted 0.
+- **Fix:** adopt or gather the real unique cards at the anchor, and wait for that deck before counting and dealing. Do not spawn an empty Deck.
+
+### Gold restore gave one seat another seat's coins
+
+- **Source:** the recount restore on this branch, PR #14, and the earlier PR #6 port.
+- **Cause:** `takeFromBowl` scheduled `liftThenPlace` without reserving the coin. Several short seats in one recount all saw the same bowl coins still in place and booked them twice.
+- **Fix:** reserve each bowl coin by GUID until it leaves the bowl.
+
+### Blackmailer Reveal click crashed
+
+- **Source:** the picker call lives on this branch and on PR #14 `cursor/rules-remaining-audit-fixes-de28`.
+- **Cause:** `handleRankPick` called `blackmailerReveal` and `blackmailerPass`, which were `local` functions declared later. Those names resolved as nil globals.
+- **Fix:** forward-declare those locals. The same audit found Witch timeout calling later bot locals, and those are forward-declared too. `tools/lint.py` now fails on a local used before its declaration. The lint rule is also on PR #15.
+
 ### Wishing Well scoring
 
 Official 2016 card text is +1 for each unique district in the city, including the Wishing Well. The current score already counts the Well itself. That scoring is unchanged. An older audit row that said the Well must exclude itself was wrong.

@@ -777,39 +777,87 @@ local function findUniqueDeck()
     return best
 end
 
--- TTS destroys a deck when its last card is taken. Reset and the next Start
--- must rebuild a unique-only deck; otherwise uniques stay in the district deck.
+-- TTS destroys a deck when its last card is taken. Reset returns the unique
+-- cards to the anchor, and those cards form their own deck. Adopt that deck.
+-- Real TTS cannot spawn an empty Deck, so never create one as a placeholder.
+local function uniqueCardHeld(cardObj)
+    if not cardObj then return false end
+    local guid = nil
+    pcall(function() guid = cardObj.getGUID() end)
+    for _, color in ipairs(G.players or {}) do
+        local p = Player[color]
+        if p then
+            for _, h in ipairs(p.getHandObjects() or {}) do
+                local hg = nil
+                pcall(function() hg = h.getGUID() end)
+                if hg and guid and hg == guid then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function looseUniqueCardsNearHome()
+    local anchor = RESET_DECK_ANCHORS.unique
+    local loose = {}
+    if not anchor or not anchor.position then return loose end
+    for _, o in ipairs(getAllObjects()) do
+        pcall(function()
+            if (o.type == 'Card' or o.type == 'CardCustom')
+               and districtDeckKindForName(o.getName() or '') == 'unique'
+               and not uniqueCardHeld(o) then
+                local pos = o.getPosition()
+                local dx = (pos.x or 0) - (anchor.position.x or 0)
+                local dz = (pos.z or 0) - (anchor.position.z or 0)
+                if (dx * dx + dz * dz) <= (4 * 4) then
+                    table.insert(loose, o)
+                end
+            end
+        end)
+    end
+    return loose
+end
+
+local function gatherUniqueCardsIntoHomeDeck(deck)
+    local loose = looseUniqueCardsNearHome()
+    if deck and (deck.type == 'Deck' or deck.type == 'DeckCustom') and uniqueDeckIsPure(deck) then
+        for _, card in ipairs(loose) do
+            pcall(function() deck.putObject(card) end)
+        end
+        return deck
+    end
+    -- No deck yet. Stack the returned cards on one card; TTS turns that pile into a deck.
+    if #loose >= 2 then
+        local base = loose[1]
+        local bp = nil
+        pcall(function() bp = base.getPosition() end)
+        if bp then
+            for i = 2, #loose do
+                local card = loose[i]
+                pcall(function()
+                    card.setPosition({x = bp.x, y = (bp.y or 1) + 0.15, z = bp.z})
+                end)
+            end
+        end
+        local formed = findUniqueDeck()
+        if formed then return formed end
+    end
+    if #loose == 1 then return loose[1] end
+    return deck
+end
+
 function ensureUniqueHomeDeck()
     captureDeckResetAnchors()
     local deck = findUniqueDeck()
-    if deck and (deck.type == 'Deck' or deck.type == 'DeckCustom') then
-        local ok, contents = pcall(function() return deck.getObjects() end)
-        if uniqueDeckIsPure(deck) or (ok and contents and #contents == 0) then
-            return deck
-        end
+    deck = gatherUniqueCardsIntoHomeDeck(deck)
+    if deck and (deck.type == 'Deck' or deck.type == 'DeckCustom') and uniqueDeckIsPure(deck) then
+        pcall(function() GUID.uniqueDistricts = deck.getGUID() end)
+        return deck
     end
     if deck and (deck.type == 'Card' or deck.type == 'CardCustom') then
         return deck
     end
-    local existing = getObjectFromGUID(GUID.uniqueDistricts)
-    if existing and (existing.type == 'Deck' or existing.type == 'DeckCustom') and existing.getGUID() ~= GUID.districtCards then
-        return existing
-    end
-    local anchor = RESET_DECK_ANCHORS.unique
-    if not anchor or not anchor.position or not spawnObject then return deck end
-    local spawned = nil
-    pcall(function()
-        spawned = spawnObject({
-            type = 'Deck',
-            position = {anchor.position.x, anchor.position.y, anchor.position.z},
-            rotation = anchor.rotation or {0, 180, 0},
-        })
-    end)
-    if spawned then
-        pcall(function() GUID.uniqueDistricts = spawned.getGUID() end)
-        return spawned
-    end
-    return deck
+    return findUniqueDeck()
 end
 
 local function districtResetAnchor(kind)
@@ -1407,13 +1455,32 @@ local function takeFromBowl(dest, amount)
     amount = amount or 0
     local bp   = bowlPos()
     local moved = 0
+    -- liftThenPlace does not move the coin in this frame. Reserve the GUID now
+    -- so a second seat in the same recount cannot take the same bowl coin.
+    G.bowlMoveReserved = G.bowlMoveReserved or {}
+    for guid, _ in pairs(G.bowlMoveReserved) do
+        local reserved = getObjectFromGUID(guid)
+        local stillInBowl = false
+        if reserved then
+            pcall(function()
+                local rp = reserved.getPosition()
+                if rp and math.sqrt((rp.x-bp.x)^2+(rp.z-bp.z)^2) <= BOWL_RADIUS then
+                    stillInBowl = true
+                end
+            end)
+        end
+        if not stillInBowl then G.bowlMoveReserved[guid] = nil end
+    end
     for _,o in ipairs(getAllObjects()) do
         if moved >= amount then break end
         pcall(function()
             if o.getName() == 'Gold' then
-                if G.lockedCoins and G.lockedCoins[o.getGUID()] then return end
+                local guid = o.getGUID()
+                if G.lockedCoins and guid and G.lockedCoins[guid] then return end
+                if guid and G.bowlMoveReserved[guid] then return end
                 local p = o.getPosition()
                 if math.sqrt((p.x-bp.x)^2+(p.z-bp.z)^2) <= BOWL_RADIUS then
+                    if guid then G.bowlMoveReserved[guid] = true end
                     liftThenPlace(o, {
                         x = dest.x + (math.random()-0.5)*1.2,
                         y = dest.y,
@@ -4112,8 +4179,30 @@ end
 function setupUniqueDistricts()
     G.mergedUniqueGuids = {}
     G.uniqueSetupReady = false
-    local uniqueDeck   = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
+    -- Returned unique cards can still be forming a deck. Wait until the home
+    -- deck holds them before counting or dealing.
+    local function homeDeckReady(uniqueDeck)
+        if not uniqueDeck then return false end
+        local typ = nil
+        pcall(function() typ = uniqueDeck.type end)
+        if typ == 'Deck' or typ == 'DeckCustom' then
+            local ok, contents = pcall(function() return uniqueDeck.getObjects() end)
+            return ok and contents and #contents > 0 and uniqueDeckIsPure(uniqueDeck)
+        end
+        return typ == 'Card' or typ == 'CardCustom'
+    end
+    local uniqueDeck = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
     local districtDeck = findDistrictDeck()
+    if not homeDeckReady(uniqueDeck) then
+        G.uniqueSetupTries = (G.uniqueSetupTries or 0) + 1
+        if G.uniqueSetupTries < 24 then
+            Wait.time(setupUniqueDistricts, 0.15)
+            return
+        end
+    end
+    G.uniqueSetupTries = 0
+    uniqueDeck = (ensureUniqueHomeDeck and ensureUniqueHomeDeck()) or findUniqueDeck()
+    districtDeck = findDistrictDeck()
     if not uniqueDeck   then
         log('WARNING: Unique districts deck not found')
         G.uniqueSetupReady = true
@@ -8626,6 +8715,13 @@ function confirmThievesDenBuild()
           ..pb.dname..' with -'..discardCount..'g discount!')
 end
 
+-- Declared here, assigned later. handleRankPick runs from a UI click after load,
+-- but a local declared later is not visible here and resolves as a nil global.
+local blackmailerReveal
+local blackmailerPass
+local botBestPublicRankTargetRandomized
+local botPublicStrategicRankScore
+
 -- Shared rank pick handler
 function handleRankPick(player, rank)
     local mode = G.targeting
@@ -10428,7 +10524,7 @@ function onBtnPick_9(p) handleRankPick(p,9) end
 --  Called after a threatened player refuses to pay.
 --  Blackmailer chooses to flip the marker (!flip) or pass (!pass).
 -- ------------------------------------------------------------
-local function blackmailerReveal(revealerColor)
+blackmailerReveal = function(revealerColor)
     local pending = G.blackmailRefusalPending
     if not pending then return end
     G.blackmailRefusalPending = nil
@@ -10466,7 +10562,7 @@ local function blackmailerReveal(revealerColor)
     end
 end
 
-local function blackmailerPass()
+blackmailerPass = function()
     local pending = G.blackmailRefusalPending
     if not pending then return end
     G.blackmailRefusalPending = nil
@@ -15209,7 +15305,7 @@ end
 
 -- Pick among the strongest public target ranks, but allow a little randomness
 -- inside a narrow score band so Witch does not feel perfectly scripted.
-local function botBestPublicRankTargetRandomized(excludeGuid, scorer)
+botBestPublicRankTargetRandomized = function(excludeGuid, scorer)
     local candidates = {}
     local topScore = -math.huge
     for rank, guid in pairs(G.gameCast or {}) do
@@ -15328,7 +15424,7 @@ local function botPublicCharacterFitForPlayer(observerColor, playerColor, guid, 
     return score
 end
 
-local function botPublicStrategicRankScore(color, candidate, role)
+botPublicStrategicRankScore = function(color, candidate, role)
     local seenChars = botSeenCharSet(color)
     local bestFit = -math.huge
     for _, playerColor in ipairs(G.players or {}) do

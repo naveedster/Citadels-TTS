@@ -14,6 +14,9 @@ Checks:
   * Duplicate XML IDs across generated UI, including HUD x('name') prefixes.
   * Every onClick / onValueChanged handler names a global function.
   * No ScrollView or VerticalScrollView tags.
+  * No reference to a local before that local is declared. A later `local`
+    is invisible to earlier code, so the name resolves as a global and a
+    callback can crash with "attempt to call a nil value".
 
 Exit status is 0 on success (warnings allowed) and 1 on failure.
 """
@@ -1236,6 +1239,181 @@ def split_args(argstr):
     return args
 
 
+def later_local_references(src):
+    """Return references that compile before a later local declaration.
+
+    Lua locals are visible only after their declaration. A function written
+    earlier that names that local actually reads a global, which is nil unless
+    something else defined it.
+    """
+    tokens = [tok for tok in lex(src) if tok.kind != "eof"]
+    n = len(tokens)
+    blocks = [{"parent": None, "kind": "chunk", "locals": [], "start": 0, "end": n}]
+
+    def new_block(parent, kind):
+        blocks.append({"parent": parent, "kind": kind, "locals": [], "start": None, "end": None})
+        return len(blocks) - 1
+
+    chunk = 0
+    stack = [(chunk, None)]
+    block_at = [chunk] * n
+    decl_at = set()
+    for_locals_at = {}
+
+    def cur_block():
+        return stack[-1][0]
+
+    i = 0
+    while i < n:
+        tok = tokens[i]
+        block_at[i] = cur_block()
+        if tok.kind == "kw" and tok.value == "local":
+            if (
+                i + 2 < n
+                and tokens[i + 1].kind == "kw"
+                and tokens[i + 1].value == "function"
+                and tokens[i + 2].kind == "name"
+            ):
+                blocks[cur_block()]["locals"].append((tokens[i + 2].value, i + 2, tokens[i + 2].line, True))
+                decl_at.add(i + 2)
+                i += 1
+                continue
+            j = i + 1
+            while j < n and tokens[j].kind == "name":
+                blocks[cur_block()]["locals"].append((tokens[j].value, j, tokens[j].line, False))
+                decl_at.add(j)
+                j += 1
+                if j < n and tokens[j].kind == "op" and tokens[j].value == ",":
+                    j += 1
+                    continue
+                break
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value == "function":
+            bid = new_block(cur_block(), "function")
+            blocks[bid]["start"] = i
+            stack.append((bid, "end"))
+            j = i + 1
+            while j < n and not (tokens[j].kind == "op" and tokens[j].value == "("):
+                if tokens[j].kind == "name":
+                    decl_at.add(j)
+                j += 1
+            if j < n:
+                j += 1
+                while j < n and not (tokens[j].kind == "op" and tokens[j].value == ")"):
+                    if tokens[j].kind == "name":
+                        blocks[bid]["locals"].append((tokens[j].value, j, tokens[j].line, False))
+                        decl_at.add(j)
+                    j += 1
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value in ("then", "do"):
+            bid = new_block(cur_block(), tok.value)
+            blocks[bid]["start"] = i
+            stack.append((bid, "end"))
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value == "repeat":
+            bid = new_block(cur_block(), "repeat")
+            blocks[bid]["start"] = i
+            stack.append((bid, "until"))
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value in ("else", "elseif"):
+            if len(stack) > 1 and stack[-1][1] == "end":
+                bid = stack.pop()[0]
+                blocks[bid]["end"] = i
+            if tok.value == "else":
+                bid = new_block(cur_block(), "else")
+                blocks[bid]["start"] = i
+                stack.append((bid, "end"))
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value == "until":
+            if len(stack) > 1 and stack[-1][1] == "until":
+                bid = stack.pop()[0]
+                blocks[bid]["end"] = i
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value == "end":
+            if len(stack) > 1 and stack[-1][1] == "end":
+                bid = stack.pop()[0]
+                blocks[bid]["end"] = i
+            i += 1
+            continue
+        if tok.kind == "kw" and tok.value == "for":
+            j = i + 1
+            names = []
+            while j < n and tokens[j].kind == "name":
+                names.append((tokens[j].value, j, tokens[j].line))
+                decl_at.add(j)
+                j += 1
+                if j < n and tokens[j].kind == "op" and tokens[j].value == ",":
+                    j += 1
+                    continue
+                break
+            for_locals_at[i] = names
+            i += 1
+            continue
+        i += 1
+
+    for idx, names in for_locals_at.items():
+        for block in blocks:
+            if block["kind"] == "do" and block["start"] is not None and block["start"] > idx:
+                for name, j, line in names:
+                    block["locals"].append((name, j, line, False))
+                break
+
+    decl_by_block = []
+    for block in blocks:
+        found = {}
+        for name, j, line, is_fn in block["locals"]:
+            found.setdefault(name, []).append((j, line, is_fn))
+        decl_by_block.append(found)
+
+    findings = []
+    seen = set()
+    for idx, tok in enumerate(tokens):
+        if tok.kind != "name" or idx in decl_at:
+            continue
+        if idx > 0 and tokens[idx - 1].kind == "op" and tokens[idx - 1].value in (".", ":"):
+            continue
+        name = tok.value
+        bid = block_at[idx]
+        visible = False
+        walk = bid
+        while walk is not None:
+            for j, _line, _is_fn in decl_by_block[walk].get(name, []):
+                if j < idx:
+                    visible = True
+                    break
+            if visible:
+                break
+            walk = blocks[walk]["parent"]
+        if visible:
+            continue
+        later_line = None
+        walk = bid
+        while walk is not None:
+            for j, line, _is_fn in decl_by_block[walk].get(name, []):
+                if j > idx:
+                    later_line = line
+                    break
+            if later_line is not None:
+                break
+            walk = blocks[walk]["parent"]
+        if later_line is None:
+            continue
+        key = (tok.line, name, later_line)
+        if key in seen:
+            continue
+        seen.add(key)
+        findings.append(
+            f"line {tok.line}: '{name}' is used before its local declaration on line {later_line}"
+        )
+    return findings
+
+
 def global_functions(src):
     names = set()
     clean = strip_lua_comments(src)
@@ -1402,6 +1580,21 @@ def main(argv=None):
         notes.append("scroll views: FAIL")
     else:
         notes.append("scroll views: none")
+
+    # 7. Locals referenced before declaration
+    try:
+        early = later_local_references(src)
+    except SyntaxError as e:
+        early = []
+        failures.append(f"local-order scan failed: {e}")
+    if early:
+        notes.append(f"local order: FAIL ({len(early)})")
+        for item in early[:20]:
+            failures.append(item)
+        if len(early) > 20:
+            failures.append(f"{len(early) - 20} more local-order errors")
+    else:
+        notes.append("local order: no use before declaration")
 
     # Summary
     print(f"Citadels TTS lint  ({root})")
