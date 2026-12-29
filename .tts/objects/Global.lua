@@ -500,6 +500,7 @@ local G = {
     -- For manual mode: one selected GUID per rank (index = rank number)
     manualSelection = {nil,nil,nil,nil,nil,nil,nil,nil,nil},
     includeRank9    = false,       -- rank-9 toggle (scenario/random/manual)
+    rank9Override2p = false,       -- 2p Rank 9 override (not recommended; default off)
     -- Unique district mode: 'scenario' | 'custom' | 'alluniques'
     uniqueMode      = 'scenario',
     randomizeUniques = false,      -- if true, use a random scenario-sized unique package from all 30
@@ -1539,11 +1540,24 @@ local function resolveCast()
             end
             cast[rank] = guid
         end
-        -- Rank 9: required for 3p/8p regardless of toggle; otherwise respect G.includeRank9
+        -- Rank 9: required for 3p/8p regardless of toggle; otherwise respect G.includeRank9.
+        -- p.7: 2-player games use ranks 1–8 by default. Optional override can include Rank 9.
         local r9 = s.rank9
         if r9 and (REQUIRES_5P[r9] and n<5) then r9=nil end -- Queen needs 5+
         local forceRank9 = (n==3 or n==8)
-        if forceRank9 then
+        if n==2 then
+            if G.rank9Override2p then
+                if r9 then
+                    cast[9]=r9
+                else
+                    local pool={}
+                    for _,g in ipairs(RANKS[9]) do
+                        if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+                    end
+                    if #pool>0 then cast[9]=pool[math.random(#pool)] end
+                end
+            end
+        elseif forceRank9 then
             -- Must have rank 9; use scenario's if valid, else pick random
             if r9 then cast[9]=r9
             else
@@ -1556,6 +1570,17 @@ local function resolveCast()
             if not r9 then log('Rank 9 auto-assigned for '..n..'-player game: '..CHAR_NAME[cast[9]]) end
         elseif G.includeRank9 and r9 then
             cast[9]=r9
+        elseif G.includeRank9 and s.rank9 and REQUIRES_5P[s.rank9] and n<5 then
+            -- p.9: Queen cannot be used with 3–4 players; substitute Artist or Tax Collector
+            -- when Rank 9 is included (4p optional toggle). 3p is already handled above.
+            local pool={}
+            for _,g in ipairs(RANKS[9]) do
+                if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+            end
+            if #pool>0 then
+                cast[9]=pool[math.random(#pool)]
+                log('Queen cannot be used with '..n..' players — Rank 9 replaced with '..CHAR_NAME[cast[9]]..'.')
+            end
         end
         -- If rank 9 was forced off by toggle and it's not a 3/8p game, cast[9] stays nil
 
@@ -1567,8 +1592,8 @@ local function resolveCast()
             end
             cast[rank]=pool[math.random(#pool)]
         end
-        -- Rank 9
-        local need9 = (n==3 or n==8) or G.includeRank9
+        -- Rank 9: 2p skips it unless the not-recommended override is on.
+        local need9 = (n==2 and G.rank9Override2p) or (n~=2 and ((n==3 or n==8) or G.includeRank9))
         if need9 then
             local pool={}
             for _,g in ipairs(RANKS[9]) do
@@ -1581,8 +1606,17 @@ local function resolveCast()
         for rank=1,9 do
             cast[rank]=G.manualSelection[rank]
         end
+        -- p.7: 2-player games skip rank 9 unless the override is on.
+        if n==2 and not G.rank9Override2p then
+            cast[9]=nil
+        elseif n==2 and G.rank9Override2p and not cast[9] then
+            local pool={}
+            for _,g in ipairs(RANKS[9]) do
+                if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
+            end
+            if #pool>0 then cast[9]=pool[math.random(#pool)] end
         -- Force rank 9 for 3p/8p if not set
-        if (n==3 or n==8) and not cast[9] then
+        elseif (n==3 or n==8) and not cast[9] then
             local pool={}
             for _,g in ipairs(RANKS[9]) do
                 if not (REQUIRES_5P[g] and n<5) then table.insert(pool,g) end
@@ -1634,6 +1668,10 @@ local function validateManual()
     -- Check Emperor ban for 2p
     if n==2 and G.manualSelection[4]==GUID.emperor then
         return false, 'Emperor cannot be used in a 2-player game.'
+    end
+    -- p.7: 2-player games skip rank 9 unless the not-recommended override is on.
+    if n==2 and not G.rank9Override2p then
+        G.manualSelection[9]=nil
     end
     -- Check Queen requires 5+
     if G.manualSelection[9]==GUID.queen and n<5 then
@@ -2827,9 +2865,9 @@ function buildUI()
           Include Rank 9
         </Toggle>
 
-        <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter"
+        <Text id="txtRank9HintScenario" fontSize="9" color="#C8B48A" alignment="MiddleCenter"
               preferredHeight="20" flexibleHeight="0" resizeTextForBestFit="false">
-          Always included for 3- and 8-player games.
+          2p skips Rank 9 unless the override is on.
         </Text>
 
       </VerticalLayout>
@@ -2845,9 +2883,9 @@ function buildUI()
                 onValueChanged="onTogRank9Random">
           Include Rank 9
         </Toggle>
-        <Text fontSize="10" color="#C8B48A" alignment="MiddleCenter" preferredHeight="50" flexibleHeight="0"
+        <Text id="txtRank9HintRandom" fontSize="10" color="#C8B48A" alignment="MiddleCenter" preferredHeight="50" flexibleHeight="0"
               resizeTextForBestFit="false">
-          Rank 9 is always included in 3- and 8-player games.
+          Rank 9 is always included in 3- and 8-player games. 2p skips it unless overridden.
         </Text>
       </VerticalLayout>
     </Panel>
@@ -3189,10 +3227,26 @@ local function showSetupPane(mode)
 end
 
 local function refreshRank9Toggles()
-    local state = G.includeRank9 and 'true' or 'false'
+    local n = #configuredPlayerList()
+    local twoP = (n==2)
+    local state
+    local label
+    if twoP then
+        state = G.rank9Override2p and 'true' or 'false'
+        label = 'Rank 9 in 2-player (not recommended)'
+    else
+        state = G.includeRank9 and 'true' or 'false'
+        label = 'Include Rank 9'
+    end
     UI.setAttribute('togRank9Scenario','isOn', state)
     UI.setAttribute('togRank9Random',  'isOn', state)
     UI.setAttribute('togRank9Manual',  'isOn', state)
+    UI.setAttribute('togRank9Scenario','text', label)
+    UI.setAttribute('togRank9Random',  'text', label)
+    UI.setAttribute('togRank9Manual',  'text', label)
+    UI.setAttribute('togRank9Scenario','interactable', 'true')
+    UI.setAttribute('togRank9Random',  'interactable', 'true')
+    UI.setAttribute('togRank9Manual',  'interactable', 'true')
 end
 
 -- Rebuild the scenario description + cast lines
@@ -3205,6 +3259,12 @@ function refreshScenarioDisplay()
     end
     if s.rank9 then
         local suffix = G.includeRank9 and '' or ' (disabled)'
+        local n = #configuredPlayerList()
+        if n==2 then
+            suffix = G.rank9Override2p and ' (2p override, not recommended)' or ' (skipped in 2p)'
+        elseif s.rank9==GUID.queen and n<5 and (G.includeRank9 or n==3 or n==8) then
+            suffix = ' → Artist or Tax Collector (Queen needs 5+ players)'
+        end
         table.insert(lines,'R9: '..CHAR_NAME[s.rank9]..suffix)
     else
         table.insert(lines,'R9: — (none in this scenario)')
@@ -3919,26 +3979,42 @@ end
 
 function onTogRank9Scenario(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+    else
+        G.includeRank9 = (value=='True')
+    end
     refreshRank9Toggles()
     refreshScenarioDisplay()
 end
 
 function onTogRank9Random(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+    else
+        G.includeRank9 = (value=='True')
+    end
     refreshRank9Toggles()
 end
 
 function onTogRank9Manual(player, value)
     if not player.host then return end
-    G.includeRank9 = (value=='True')
-    refreshRank9Toggles()
-    -- If turning off, clear manual rank9 selection
-    if not G.includeRank9 then
-        G.manualSelection[9]=nil
-        refreshManualButtons()
+    if #configuredPlayerList()==2 then
+        G.rank9Override2p = (value=='True')
+        if not G.rank9Override2p then
+            G.manualSelection[9]=nil
+            refreshManualButtons()
+        end
+    else
+        G.includeRank9 = (value=='True')
+        -- If turning off, clear manual rank9 selection
+        if not G.includeRank9 then
+            G.manualSelection[9]=nil
+            refreshManualButtons()
+        end
     end
+    refreshRank9Toggles()
     refreshManualValidation()
 end
 
@@ -3947,6 +4023,13 @@ function onManualBtn(player, _, id)
     if not player.host then return end
     local rank, col = id:match('mBtn_(%d+)_(%d+)')
     rank=tonumber(rank); col=tonumber(col)
+    if rank==9 and #configuredPlayerList()==2 and not G.rank9Override2p then
+        logTo(player.color, 'Turn on Rank 9 in 2-player (not recommended) before picking a Rank 9 character.')
+        G.manualSelection[9]=nil
+        refreshManualButtons()
+        refreshManualValidation()
+        return
+    end
     local guid = RANKS[rank][col]
 
     -- Toggle: if already selected, deselect; otherwise select
@@ -3955,7 +4038,10 @@ function onManualBtn(player, _, id)
     else
         G.manualSelection[rank] = guid
         -- If rank 9 was just picked, auto-enable include toggle
-        if rank==9 then G.includeRank9=true end
+        if rank==9 then
+            if #configuredPlayerList()==2 then G.rank9Override2p=true
+            else G.includeRank9=true end
+        end
     end
 
     refreshManualButtons()
@@ -4307,6 +4393,9 @@ function startGame()
     UI.setValue('txtMode', modeLabel)
 
     log('Game started — '..G.playerCount..' players — '..modeLabel)
+    if G.playerCount==2 and G.gameCast[9] then
+        printToAll('2-player Rank 9 override is on (not recommended). Official rules use ranks 1–8 only. Selection still gives each player two characters.', {1.0,0.75,0.35})
+    end
     setCrownUI(); updateGoldUI()
 
     -- Play intro music: "The race to build the greatest"
@@ -4671,6 +4760,54 @@ function setupSpecialMarkers()
     end
 end
 
+-- Official selection discard tables.
+-- 8 characters: rulebook p.3.  9 characters: rulebook p.8.
+-- 2p/3p: 0 face-up, 1 face-down (p.7). Rank 4 cannot be discarded face-up (p.3)
+-- but MAY be discarded face-down.
+function selectionUsesNineCharacters()
+    return G.gameCast ~= nil and G.gameCast[9] ~= nil
+end
+
+function selectionFaceUpDiscardCount()
+    local pc = G.playerCount or 0
+    if pc <= 3 then return 0 end
+    if selectionUsesNineCharacters() then
+        return ({[4]=3,[5]=2,[6]=1,[7]=0,[8]=0})[pc] or 0
+    end
+    return ({[2]=0,[3]=0,[4]=2,[5]=1,[6]=0,[7]=0,[8]=0})[pc] or 0
+end
+
+function selectionLastPlayerGetsFaceDown()
+    -- 7p special rule applies only with 8 characters (p.3 *). With 9 characters
+    -- the * moves to 8 players (p.8 *). 8p always uses 9 characters.
+    local pc = G.playerCount or 0
+    if pc == 8 then return true end
+    if pc == 7 then return not selectionUsesNineCharacters() end
+    return false
+end
+
+-- 3-player p.7: after each player has chosen one card, the third player
+-- randomly discards one of the remaining five cards face-down.
+function selectionRandomMidDiscard()
+    if not G.activeCharGuids or #G.activeCharGuids == 0 then return nil end
+    local discard = G.activeCharGuids[math.random(#G.activeCharGuids)]
+    removeValue(G.activeCharGuids, discard)
+    local dc = obj(discard)
+    if dc then
+        pcall(function()
+            dc.setRotation({0,0,180})
+            liftThenPlace(dc, {
+                x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
+                y=DISCARD_DOWN_POS.y,
+                z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
+            })
+        end)
+    end
+    printToAll('3-player rule: one remaining character card was randomly discarded face-down.', {0.9,0.8,0.5})
+    debugLog('3p random mid-round discard guid='..tostring(discard))
+    return discard
+end
+
 function doDiscardPhase()
     if G.resetting then return end
     -- Pool = all cast characters that are valid this game
@@ -4681,22 +4818,9 @@ function doDiscardPhase()
     end
     shuffle(pool)
 
-    local faceUpCount=({[2]=0,[3]=0,[4]=2,[5]=1,[6]=0,[7]=0,[8]=0})[G.playerCount] or 0
+    local faceUpCount=selectionFaceUpDiscardCount()
 
-    -- 1 face-down discard (never rank 4)
-    G.faceDownDiscardGuid = nil
-    for i,guid in ipairs(pool) do
-        if CHAR_RANK[guid]~=4 then
-            local card=obj(guid)
-            if card then pcall(function()
-                card.setRotation({0,0,180}); liftThenPlace(card, DISCARD_DOWN_POS)
-            end) end
-            G.faceDownDiscardGuid = guid
-            table.remove(pool,i); break
-        end
-    end
-
-    -- Face-up discards (never rank 4)
+    -- Face-up discards first (never rank 4), matching the rulebook order.
     G.faceUpDiscards = G.faceUpDiscards or {}
     for k in pairs(G.faceUpDiscards) do G.faceUpDiscards[k] = nil end
     local fuDone=0; local i=1
@@ -4713,7 +4837,21 @@ function doDiscardPhase()
         else i=i+1 end
     end
 
+    -- Then 1 face-down discard. Rank 4 is allowed here (p.3 only bans face-up).
+    G.faceDownDiscardGuid = nil
+    if #pool > 0 then
+        local guid = pool[1]
+        local card=obj(guid)
+        if card then pcall(function()
+            card.setRotation({0,0,180}); liftThenPlace(card, DISCARD_DOWN_POS)
+        end) end
+        G.faceDownDiscardGuid = guid
+        table.remove(pool,1)
+    end
+
     G.activeCharGuids=pool
+    local castN = selectionUsesNineCharacters() and 9 or 8
+    log('Selection discards: '..fuDone..' face-up, 1 face-down ('..castN..' characters, '..tostring(G.playerCount)..' players). '..#G.activeCharGuids..' cards to draft.')
     debugLog('Discarded '..fuDone..' face-up, 1 face-down. '..#G.activeCharGuids..' in selection pool.')
     advanceSelection()
 end
@@ -4723,14 +4861,15 @@ function advanceSelection()
     if selectionPopupHide then selectionPopupHide() end   -- never carry a popup across steps / into TURN
     G.selectionStep=G.selectionStep+1
 
-    -- 7-player rule (step 7) and 8-player rule (step 8):
+    -- Last-player special rule: 7p with 8 characters (p.3), 8p with 9 characters (p.8).
+    -- 7p with 9 characters does NOT use this rule — Player 7 already receives 2 cards.
     -- The last player receives the remaining pool card(s) PLUS the face-down discard.
     -- Add the face-down discard back into activeCharGuids so it gets spread to them.
     -- NOTE: we add the GUID unconditionally even if obj() returns nil (card may be inside a
     -- deck, in which case obj() returns nil but the GUID is still valid). The deck-extraction
     -- loop below will find and free it from any deck it ended up in.
-    local isLastPlayerSpecial = (G.playerCount==7 and G.selectionStep==7)
-                              or (G.playerCount==8 and G.selectionStep==8)
+    local isLastPlayerSpecial = selectionLastPlayerGetsFaceDown()
+                              and G.selectionStep==G.playerCount
     if isLastPlayerSpecial and G.faceDownDiscardGuid then
         table.insert(G.activeCharGuids, G.faceDownDiscardGuid)
         -- Try to set rotation if the card is directly accessible
@@ -5160,6 +5299,53 @@ function onBtnReady(player)
         end
     end
 
+    -- Prefer the pool card that is in hand now. A rejected confirm used to leave
+    -- G.pendingChoice pointing at a card the player had already returned.
+    do
+        local lockInNow = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockInNow then
+            local handPool = {}
+            local handNow = Player[player.color] and Player[player.color].getHandObjects() or {}
+            for _, hobj in ipairs(handNow) do
+                pcall(function()
+                    if hobj.type == 'Deck' then
+                        local ok, contained = pcall(function() return hobj.getObjects() end)
+                        if ok and contained then
+                            for _, entry in ipairs(contained) do
+                                if contains(G.activeCharGuids, entry.guid) then
+                                    table.insert(handPool, entry.guid)
+                                end
+                            end
+                        end
+                    else
+                        local g = hobj.getGUID()
+                        if contains(G.activeCharGuids, g) then table.insert(handPool, g) end
+                    end
+                end)
+            end
+            if #handPool == 1 then
+                G.pendingChoice = handPool[1]
+            elseif #handPool == 0 and G.pendingChoice then
+                local stillHeldElsewhere = false
+                for _, other in ipairs(G.players or {}) do
+                    if other ~= player.color then
+                        local op = Player[other]
+                        if op then
+                            for _, h in ipairs(op.getHandObjects() or {}) do
+                                pcall(function()
+                                    if h.getGUID() == G.pendingChoice then stillHeldElsewhere = true end
+                                end)
+                            end
+                        end
+                    end
+                end
+                if stillHeldElsewhere or not contains(G.activeCharGuids, G.pendingChoice) then
+                    G.pendingChoice = nil
+                end
+            end
+        end
+    end
+
     if not G.pendingChoice then
         logTo(player.color, 'Select a character card first — click it on the table, or drag it into your hand, then click here.')
         return
@@ -5189,14 +5375,20 @@ function onBtnReady(player)
         end)
     end
     -- On second picks (2p steps 3-4, 3p steps 4-6) player already holds their first card.
-    -- On 7p step 7 / 8p step 8 the player holds the pool card AND the face-down discard (2 cards).
+    -- On the last pick of 7p (8 chars) / 8p (9 chars) the player holds the pool card
+    -- AND the face-down discard (2 cards). 7p with 9 chars still sees 2 pool cards.
     local isSecondPick = (G.playerCount==2 and G.selectionStep>2)
                       or (G.playerCount==3 and G.selectionStep>3)
                       or (G.playerCount==7 and G.selectionStep==7)
                       or (G.playerCount==8 and G.selectionStep==8)
     if #charCardsInHand > (isSecondPick and 2 or 1) then
-        if not player.lockIn then
+        -- TTS click handlers receive Player userdata. Custom fields such as
+        -- lockIn exist only on the plain table passed by confirmThroughReady.
+        -- rawget avoids a metamethod error if a table stub rejects unknown fields.
+        local lockIn = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockIn then
             logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
+            G.pendingChoice = nil
             return
         end
         -- Popup Yes / timer lock-in named an explicit card: keep it, and let
@@ -5269,11 +5461,19 @@ function onBtnReady(player)
     logTo(player.color, 'You chose '..charName..'. Your secret is safe!')
     debugLog(player.color..' has chosen their character (step '..G.selectionStep..').')
 
-    -- 2p: after steps 2 and 3 the picker discards one card face-down.
-    -- 3p: after step 3 (P3's first pick) P3 discards one card face-down.
+    -- 2p: after steps 2 and 3 the picker chooses one card to discard face-down (p.7).
+    -- 3p: after step 3 (P3's first pick) one remaining card is discarded at random (p.7).
     local needsMidDiscard = (G.playerCount==2 and (G.selectionStep==2 or G.selectionStep==3))
                          or (G.playerCount==3 and G.selectionStep==3)
     if needsMidDiscard then
+        if G.playerCount==3 then
+            Wait.time(function()
+                selectionRandomMidDiscard()
+                G.selectionBusy = false
+                advanceSelection()
+            end, 0.6)
+            return
+        end
         Wait.time(function()
             G.selectionBusy = false
             G.twoPlayerDiscardPending = true
@@ -5437,6 +5637,7 @@ function selectionPopupOnDrop(player_color, dropped_object)
         if G.selectionBusy or G.twoPlayerDiscardPending then return end
         if not contains(G.activeCharGuids or {}, guid) then return end
         local where = locateEligible(player_color, guid)
+        if G.pendingChoice == guid then G.pendingChoice = nil end
         if where then
             showPopup(player_color, guid, where)
         elseif popup.guid == guid then
@@ -13165,19 +13366,24 @@ function botDoSelection(color)
                 Wait.time(function() G.twoPlayerDiscardPending=false; advanceSelection() end, 0.3)
                 return
             end
-            local discardChoice = BOT and BOT.chooseDiscardCharacter and BOT.chooseDiscardCharacter(color, G.activeCharGuids)
-            local discard = (discardChoice and discardChoice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
-            removeValue(G.activeCharGuids, discard)
-            local dc = obj(discard)
-            if dc then
-                pcall(function()
-                    dc.setRotation({0,0,180})
-                    liftThenPlace(dc, {
-                        x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
-                        y=DISCARD_DOWN_POS.y,
-                        z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
-                    })
-                end)
+            -- 3p mid-round discard is random (p.7). 2p bots choose, matching the human rule.
+            if G.playerCount==3 then
+                selectionRandomMidDiscard()
+            else
+                local discardChoice = BOT and BOT.chooseDiscardCharacter and BOT.chooseDiscardCharacter(color, G.activeCharGuids)
+                local discard = (discardChoice and discardChoice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
+                removeValue(G.activeCharGuids, discard)
+                local dc = obj(discard)
+                if dc then
+                    pcall(function()
+                        dc.setRotation({0,0,180})
+                        liftThenPlace(dc, {
+                            x=DISCARD_DOWN_POS.x+(math.random()-0.5)*1.5,
+                            y=DISCARD_DOWN_POS.y,
+                            z=DISCARD_DOWN_POS.z+(math.random()-0.5)*1.5,
+                        })
+                    end)
+                end
             end
             G.selectionBusy = false
             G.twoPlayerDiscardPending = false
@@ -16325,6 +16531,11 @@ end)() -- bot AI nested scope (locals limit)
 -- Grey = spectator/disconnect. Any other color = player sat in that seat.
 function onPlayerConnect(player)
     if hudOnPlayerSeated then hudOnPlayerSeated(player) end
+    if G.phase=='SETUP' then
+        refreshRank9Toggles()
+        refreshScenarioDisplay()
+        refreshManualValidation()
+    end
 end
 
 function onPlayerChangeColor(player_color)
@@ -16352,6 +16563,11 @@ function onPlayerChangeColor(player_color)
                 end
                 syncBotTakeoversFromSeats()
             end, 0.35)
+        end
+        if G.phase=='SETUP' then
+            refreshRank9Toggles()
+            refreshScenarioDisplay()
+            refreshManualValidation()
         end
     end, 0.1)
 end
