@@ -17,6 +17,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - **Soak-test fixes:** Game Over and Reset Table hide unique-district and turn-action buttons. Start Game is blocked while a reset is in progress, and the reset finalizer no longer re-enables Start after a new game has begun. The Minimalist Pill starts to the right of the Setup Hub so it no longer covers the hub tabs.
 - **Layout-switch fixes:** Card body height is measured per theme prefix. Debug / Auto End / Turn Timer / in-game bot toggles sync `isOn` across all HUD copies. Pill details height follows gold lines and Manage Bots. Game Over hides targeting and the countdown. UI picker buttons highlight the current layout and theme. Ribbon/Pill headers keep `PHASE · Player` and leave the countdown on `txtTurnTimer`. Pill top offset is `-86`. Dynamic button colors stay on each variant's theme. Setup Hub and its minimized tab are draggable.
 - **Compact ribbon:** the Top Command Ribbon is a short top-center bar (~600 px) with phase, character, timer, gold/cards, and the primary turn actions. Abilities, uniques, targeting, scoreboard, and tools live in a dynamically sized drawer. The bar is draggable.
+- **Draggable UI:** every top-level panel and popup can be dragged, including the UI picker, selection confirm popup, Final Scores panel, and the legacy unique-districts tab. Nested targeting panels stay inside their HUD parents. Show/hide does not reset a dragged position.
 
 ## Unreleased (main) — Reset Table crash fix
 
