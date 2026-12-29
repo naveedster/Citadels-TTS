@@ -729,6 +729,8 @@ local function uniqueDeckIsPure(d)
     local typ, name = nil, nil
     pcall(function() typ = d.type; name = d.getName() end)
     if typ == 'Card' or typ == 'CardCustom' then
+        -- A single leftover unique card is the collapsed deck only at the unique home.
+        -- A unique card in a hand or city is not the unique deck.
         if districtDeckKindForName(name or '') ~= 'unique' then return false end
         local pos = nil
         pcall(function() pos = d.getPosition() end)
@@ -749,6 +751,8 @@ end
 
 local function findUniqueDeck()
     local d = getObjectFromGUID(GUID.uniqueDistricts)
+    -- An emptied unique deck is destroyed in TTS. The old fallback then adopted
+    -- the district deck, because that deck also contains the merged uniques.
     if d and uniqueDeckIsPure(d) then return d end
     local best, bestN = nil, 0
     for _, o in ipairs(getAllObjects()) do
@@ -819,6 +823,9 @@ local function uniqueCardsStillAway()
     -- Includes cards still inside the district deck after a reset.
     local away = 0
     local anchor = RESET_DECK_ANCHORS.unique
+    local home = findUniqueDeck()
+    local homeGuid = nil
+    if home then pcall(function() homeGuid = home.getGUID() end) end
     local district = getObjectFromGUID(GUID.districtCards)
     if district and district.getObjects then
         local ok, contents = pcall(function() return district.getObjects() end)
@@ -844,7 +851,7 @@ local function uniqueCardsStillAway()
             end
         end)
     end
-    return away
+    return away, homeGuid
 end
 
 local function gatherUniqueCardsIntoHomeDeck(deck)
@@ -4341,6 +4348,7 @@ function setupUniqueDistricts()
             Wait.time(function()
                 local dd = getObjectFromGUID(GUID.districtCards) or findDistrictDeck()
                 if dd then
+                    -- A unique that missed the merge stays loose and can short the deal.
                     for _, o in ipairs(getAllObjects()) do
                         pcall(function()
                             if (o.type == 'Card' or o.type == 'CardCustom')
@@ -4484,7 +4492,8 @@ function startGame()
     gatherAllCharTokens()
     setupSpecialMarkers()
 
-    -- Starting gold and the opening deal wait until unique cards have finished moving.
+    -- Starting gold and the opening deal wait until unique cards have finished
+    -- moving. A fixed 30-card delay deals early if setup has to move more cards.
     local function beginOpeningDeal()
         local uniqueDelay = 0.4
         for i,color in ipairs(G.players) do
@@ -4496,6 +4505,7 @@ function startGame()
             if dd then dd.shuffle() end
             Wait.time(function()
                 dealDistrictCards(4)
+                -- Rulebook p.3 / p.8: deal 4 starting cards (and 2 gold) BEFORE the first Selection Phase.
                 Wait.time(beginSelectionPhase, 1.0)
             end, 0.5)
         end, uniqueDelay + #G.players * 1.5)
@@ -4566,7 +4576,6 @@ function recountPhysicalGold()
                     end
                 end)
             end
-            -- Beautify markers are renamed away from "Gold", so only spendable coins are counted here.
             local tracked = G.gold[color] or 0
             if count ~= tracked then
                 debugLog('Gold recount: '..color..' logged='..tostring(tracked)..' physical='..count..' — keeping tracked gold.')
@@ -5427,8 +5436,8 @@ function onBtnReady(player)
         end
     end
 
-    -- Prefer the pool card that is in hand now. A rejected confirm used to leave
-    -- G.pendingChoice pointing at a card the player had already returned.
+    -- A rejected confirm used to leave G.pendingChoice pointing at a card the
+    -- player had already returned. Prefer the pool card that is in hand now.
     do
         local lockInNow = (type(player) == 'table') and rawget(player, 'lockIn')
         if not lockInNow then
@@ -5454,6 +5463,7 @@ function onBtnReady(player)
             if #handPool == 1 then
                 G.pendingChoice = handPool[1]
             elseif #handPool == 0 and G.pendingChoice then
+                local pendingObj = obj(G.pendingChoice)
                 local stillHeldElsewhere = false
                 for _, other in ipairs(G.players or {}) do
                     if other ~= player.color then
@@ -5467,9 +5477,11 @@ function onBtnReady(player)
                         end
                     end
                 end
-                if stillHeldElsewhere or not contains(G.activeCharGuids, G.pendingChoice) then
+                if stillHeldElsewhere or not contains(G.activeCharGuids, G.pendingChoice) or not pendingObj then
                     G.pendingChoice = nil
                 end
+            elseif #handPool > 1 then
+                -- Leave pendingChoice; the extras check below rejects and clears it.
             end
         end
     end
@@ -6771,7 +6783,9 @@ local function removeDistrictFromCity(color, distName, dCost, dType, preserveBea
     G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - dCost)
     -- Remove beauty bonus if this district was beautified
     local beautifyCoinGuid = nil
+    local wasBeautified = false
     if G.beautified and G.beautified[color] and G.beautified[color][distName] then
+        wasBeautified = true
         G.beautified[color][distName] = nil
         G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - 1)
         if G.beautifyCoins and G.beautifyCoins[color] then
@@ -6785,9 +6799,16 @@ local function removeDistrictFromCity(color, distName, dCost, dType, preserveBea
         end
     end
     -- Remove from cityCosts list (used by Basilica odd-cost scoring).
-    -- Beautified districts store baseCost+1, so try the recorded cost and ±1.
+    -- Beautified districts store baseCost+1. Prefer that recorded cost first so a
+    -- same-printed-cost neighbor is not removed instead of the beautified card.
     if G.cityCosts and G.cityCosts[color] then
-        local candidates = {dCost, (dCost or 0) + 1, math.max(0, (dCost or 0) - 1)}
+        local printed = dCost or 0
+        local candidates
+        if wasBeautified then
+            candidates = {printed + 1, printed, math.max(0, printed - 1)}
+        else
+            candidates = {printed, printed + 1, math.max(0, printed - 1)}
+        end
         local removedCost = false
         for _, want in ipairs(candidates) do
             if removedCost then break end
@@ -7077,12 +7098,8 @@ function onBtnDistrictArmory(player)
     if not hasUnique(color,'Armory') then return end
     if G.armoryUsed then logTo(color,'Armory already used this turn!'); return end
     G.armoryUsed = true
-    cityRemoveDistrictName(color, 'Armory')
-    removeCityCompletion(color, 'Armory')
-    G.cityScore[color] = math.max(0,(G.cityScore[color] or 0)-3)
-    G.buildTypes[color] = G.buildTypes[color] or {}
-    G.buildTypes[color]['unique'] = math.max(0,(G.buildTypes[color]['unique'] or 1)-1)
-    if G.uniqueBuilt and G.uniqueBuilt[color] then G.uniqueBuilt[color]['Armory'] = nil end
+    -- Keep cityCosts / Basilica / beautify in sync with the sacrificed Armory.
+    removeDistrictFromCity(color, 'Armory', 3, 'unique')
     local ap = PLAYER_POS[color]
     if ap then
         for _, o in ipairs(getAllObjects()) do
@@ -9743,6 +9760,7 @@ function handleRankPick(player, rank)
         end
         if beautifyCoinGuid then
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
+            bumpBeautifiedCityCost(player.color, distName)
             transferBeautifyCoin(beautifyCoinGuid, player.color, distName)
         end
         -- Move the seized district into its exact city slot so it cannot stack on
@@ -9934,6 +9952,7 @@ function handleRankPick(player, rank)
         end
         if theirBeautifyCoin then
             G.cityScore[player.color] = (G.cityScore[player.color] or 0) + 1
+            bumpBeautifiedCityCost(player.color, theirDistrict)
             transferBeautifyCoin(theirBeautifyCoin, player.color, theirDistrict)
         end
         -- Add myDistrict to target's city
@@ -9953,6 +9972,7 @@ function handleRankPick(player, rank)
         end
         if myBeautifyCoin then
             G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + 1
+            bumpBeautifiedCityCost(dTarget, myDistrict)
             transferBeautifyCoin(myBeautifyCoin, dTarget, myDistrict)
         end
 
@@ -11203,7 +11223,7 @@ function onBtnAbility2(player)
         -- If real (flowered lace): Blackmailer takes ALL their gold.
         -- If fake: nothing happens.
         printToAll('🃏  '..player.color..' refuses to pay the Blackmailer!',{1,0.6,0.3})
-        logTo(player.color,'BLACKMAIL: You refused. Keep your gold — but the Blackmailer may flip your marker.')
+        logTo(player.color,'BLACKMAIL: You refused. The Blackmailer may reveal your marker; Flowered Lace takes all your gold.')
         setStatus(player.color..' refused blackmail.\nWaiting for the Blackmailer, then use ability and build.')
         G.blackmailRefusalPending = { color=player.color, charGuid=G.currentChar }
         local tcColor = G.blackmailerColor
@@ -14770,13 +14790,8 @@ local function botUseUniqueAbilities(color, onDone)
         local theirScore = target and (G.cityScore[target] or 0) or 0
         if target and target ~= G.bishopColor and theirScore > myScore then
             G.armoryUsed = true
-            -- Remove Armory from city state
-            cityRemoveDistrictName(color, 'Armory')
-            removeCityCompletion(color, 'Armory')
-            G.cityScore[color] = math.max(0, (G.cityScore[color] or 0) - 3)
-            G.buildTypes[color] = G.buildTypes[color] or {}
-            G.buildTypes[color]['unique'] = math.max(0, (G.buildTypes[color]['unique'] or 1) - 1)
-            if G.uniqueBuilt and G.uniqueBuilt[color] then G.uniqueBuilt[color]['Armory'] = nil end
+            -- Keep cityCosts / Basilica / beautify in sync with the sacrificed Armory.
+            removeDistrictFromCity(color, 'Armory', 3, 'unique')
             -- Move Armory card to deck
             local ap = PLAYER_POS[color]
             if ap then
@@ -16884,6 +16899,7 @@ local function botDoCharacterAbility(color, onDone)
                 end
                 if theirBeautifyCoin then
                     G.cityScore[color] = (G.cityScore[color] or 0) + 1
+                    bumpBeautifiedCityCost(color, theirDist)
                     transferBeautifyCoin(theirBeautifyCoin, color, theirDist)
                 end
                 -- Give myDist to target
@@ -16902,6 +16918,7 @@ local function botDoCharacterAbility(color, onDone)
                 end
                 if myBeautifyCoin then
                     G.cityScore[dTarget] = (G.cityScore[dTarget] or 0) + 1
+                    bumpBeautifiedCityCost(dTarget, myDist)
                     transferBeautifyCoin(myBeautifyCoin, dTarget, myDist)
                 end
                 printToAll('🤝  '..color..' (Bot/Diplomat) swaps '..myDist..' → '..theirDist..' with '..dTarget..'!',{0.4,0.9,0.9})
@@ -16974,6 +16991,7 @@ local function botDoCharacterAbility(color, onDone)
                 printToAll('🏇  '..color..' (Bot/Marshal) seizes '..bestName..' from '..mTarget..'!',{0.4,0.9,0.5})
                 if beautifyCoinGuid then
                     G.cityScore[color] = (G.cityScore[color] or 0) + 1
+                    bumpBeautifiedCityCost(color, bestName)
                     transferBeautifyCoin(beautifyCoinGuid, color, bestName)
                 end
                 -- Move the seized district card into the Marshal's visible city row.
