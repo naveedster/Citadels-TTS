@@ -2,6 +2,15 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
+## Unreleased — Bot difficulty and human-like play
+
+- **Bot difficulty** — Setup Hub and Manage Bots now have a default Easy / Normal / Hard setting plus a per-bot cycle control, so one table can mix difficulties. Settings live on game state, survive Reset Table, and are written by a light `onSave` / `onLoad` snapshot. Adding a bot logs `[BOT] Blue (Hard) is now a computer player.`
+- **Scored bot decisions** — character draft, gold vs cards, keep/build choice, rank targeting, and unique-district use now score legal options from public information and sample with softmax/temperature. Easy blunders more and sometimes forgets abilities; Hard is stronger but still imperfect.
+- **No-cheat targeting** — bots no longer look up hidden character owners or other players' hands except when a character ability legally reveals that hand (Spy / Wizard / Seer / Emperor card take). Face-up discards are skipped.
+- **Think time and optional flavor** — bots wait a slightly varied 0.6–2.0s. Rare in-theme chat lines sit behind a toggle that is off by default. Debug Logging prints one `[BOT DBG]` reason line per sampled decision.
+- Headless harness: `lua5.2 tools/bot_harness.lua`.
+- Difficulty controls stay inside Setup Hub and Manage Bots. Manage Bots grows the Card body, Pill dock, and compact ribbon drawer to fit Easy / Normal / Hard, per-bot cycle buttons, and flavor chat, with no scrolling. Controls use the shared HUD ids (`btnBotDiffEasyG`, `md_btnBotDiffG_Red`, and the other layout prefixes).
+
 ## Unreleased (main) — Setup Hub and per-player HUD layouts
 
 Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tts/objects/Global.lua`). Not yet republished to the Workshop.
