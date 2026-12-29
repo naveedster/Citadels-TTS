@@ -1609,23 +1609,62 @@ HUD.DRAG_PANELS = {
 
 function HUD.setVis(id, colors)
     local vis = table.concat(colors or {}, '|')
-    local drag = HUD.DRAG_PANELS[id]
-    if drag and vis == '' then vis = HUD.HIDE_VIS end
     pcall(function()
         HUD.rawSetAttribute(id, 'visibility', vis)
-        if drag then
-            HUD.rawSetAttribute(id, 'active', 'true')
-        else
-            HUD.rawSetAttribute(id, 'active', (#(colors or {}) > 0) and 'true' or 'false')
-        end
+        HUD.rawSetAttribute(id, 'active', (#(colors or {}) > 0) and 'true' or 'false')
     end)
 end
 
-function HUD.setDragShown(id, shown, vis)
+-- Visibility changes rebuild the client object and snap dragged panels back to
+-- the XML offset. Shared drag panels stay visible to everyone and hide by scale.
+-- Per-player drag panels keep a fixed visibility and also hide by scale.
+HUD.DRAG_RAYCAST = {
+    setupPanel='true', pnlSetupTab='true', pnlUqTab='true',
+    pnlScoreboard='true', pnlSelConfirm='true',
+    pnlUiPicker='true', md_pnlUiPicker='true',
+    mainPanel='false', md_mainPanel='false',
+    rb_ribbonPanel='false', rbmd_ribbonPanel='false',
+    pl_pillPanel='false', plmd_pillPanel='false',
+}
+
+function HUD.isSeatId(id)
+    id = tostring(id or '')
+    for _, c in ipairs(HUD.COLORS) do
+        if id:sub(1, #c + 1) == c .. '_' then return true end
+    end
+    return false
+end
+
+function HUD.seatId(color, id)
+    return tostring(color) .. '_' .. tostring(id)
+end
+
+function HUD.fanoutSeat(id, attr, value)
+    if HUD.isSeatId(id) then return end
+    for _, c in ipairs(HUD.COLORS) do
+        pcall(function() HUD.rawSetAttribute(HUD.seatId(c, id), attr, value) end)
+    end
+end
+
+function HUD.fanoutSeatValue(id, value)
+    if HUD.isSeatId(id) then return end
+    for _, c in ipairs(HUD.COLORS) do
+        pcall(function() HUD.rawSetValue(HUD.seatId(c, id), value) end)
+        pcall(function() HUD.rawSetAttribute(HUD.seatId(c, id), 'text', value) end)
+    end
+end
+
+function HUD.setDragShown(id, shown)
+    local ray = shown and (HUD.DRAG_RAYCAST[id] or 'true') or 'false'
     pcall(function()
         HUD.rawSetAttribute(id, 'active', 'true')
-        HUD.rawSetAttribute(id, 'visibility', shown and (vis or '') or HUD.HIDE_VIS)
+        HUD.rawSetAttribute(id, 'scale', shown and '1 1 1' or '0 0 0')
+        HUD.rawSetAttribute(id, 'raycastTarget', ray)
     end)
+end
+
+function HUD.setSeatShown(color, id, shown)
+    HUD.setDragShown(HUD.seatId(color, id), shown)
 end
 
 function HUD.mirrorIdList(id)
@@ -1690,8 +1729,16 @@ function HUD.prefixOf(id)
 end
 
 function HUD.ribbonBarText(id, prefix, value)
-    if prefix ~= 'rb_' and prefix ~= 'rbmd_' then return value end
+    local pill = (prefix == 'pl_' or prefix == 'plmd_')
+    local ribbon = (prefix == 'rb_' or prefix == 'rbmd_')
+    if not pill and not ribbon then return value end
     local text = tostring(value or '')
+    if pill then
+        if id == 'txtTurnTimer' then
+            text = text:gsub('%s*·%s*%S+%s*$', '')
+        end
+        return text
+    end
     if id == 'txtHdrInfo' then
         text = text:gsub('^SELECTION', 'SEL'):gsub('^GAME OVER', 'OVER')
     elseif id == 'txtTurn' then
@@ -1734,7 +1781,9 @@ function HUD.mirrorAttribute(id, attr, value)
             mirrored = HUD.ribbonBarText(id, prefix, value)
         end
         pcall(function() HUD.rawSetAttribute(ids[i], attr, mirrored) end)
+        if HUD.fanoutSeat then HUD.fanoutSeat(ids[i], attr, mirrored) end
     end
+    if HUD.fanoutSeat then HUD.fanoutSeat(id, attr, value) end
 end
 
 function HUD.mirrorValue(id, value)
@@ -1749,7 +1798,9 @@ function HUD.mirrorValue(id, value)
         local mirrored = HUD.ribbonBarText(id, prefix, value)
         pcall(function() HUD.rawSetValue(ids[i], mirrored) end)
         pcall(function() HUD.rawSetAttribute(ids[i], 'text', mirrored) end)
+        if HUD.fanoutSeatValue then HUD.fanoutSeatValue(ids[i], mirrored) end
     end
+    if HUD.fanoutSeatValue then HUD.fanoutSeatValue(id, value) end
 end
 
 function HUD.installUiWrap()
@@ -1995,7 +2046,7 @@ function HUD.buildPillXml(prefix, theme)
         '<Panel id="', x('pillBar'), '" rectAlignment="UpperCenter" width="340" height="36" color="', pal.header, '" tooltip="Drag this pill to move it.">',
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
-        '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="70" flexibleWidth="0" alignment="MiddleCenter" active="false">⏱ —</Text>',
+        '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="70" flexibleWidth="0" alignment="MiddleCenter" horizontalOverflow="Overflow" verticalOverflow="Truncate" active="false">⏱ —</Text>',
         '<Button id="', x('btnPillExpand'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnPillExpand" tooltip="Expand or collapse details (only for you).">▾</Button>',
         '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
@@ -2047,7 +2098,7 @@ function HUD.buildPickerXml(prefix, theme)
     })
 end
 
-function HUD.buildLayoutsXml()
+function HUD.layoutXmlBundle()
     return table.concat({
         HUD.buildCardXml('', 'medieval'),
         HUD.buildCardXml('md_', 'modern'),
@@ -2057,6 +2108,51 @@ function HUD.buildLayoutsXml()
         HUD.buildPillXml('plmd_', 'modern'),
         HUD.buildPickerXml('', 'medieval'),
         HUD.buildPickerXml('md_', 'modern'),
+    })
+end
+
+function HUD.stampRoot(xml, id, extra)
+    local needle = 'id="' .. id .. '"'
+    local at = xml:find(needle, 1, true)
+    if not at then return xml end
+    local close = xml:find('>', at, true)
+    if not close then return xml end
+    return xml:sub(1, close - 1) .. ' ' .. extra .. xml:sub(close)
+end
+
+function HUD.buildLayoutsXml()
+    local canonical = HUD.layoutXmlBundle()
+    local roots = {
+        'mainPanel', 'md_mainPanel', 'rb_ribbonPanel', 'rbmd_ribbonPanel',
+        'pl_pillPanel', 'plmd_pillPanel', 'pnlUiPicker', 'md_pnlUiPicker',
+    }
+    for _, id in ipairs(roots) do
+        canonical = HUD.stampRoot(canonical, id, 'visibility="HudHidden" scale="0 0 0"')
+    end
+    local parts = { canonical }
+    for _, color in ipairs(HUD.COLORS) do
+        local copy = HUD.layoutXmlBundle():gsub('id="([^"]+)"', function(id)
+            return 'id="' .. color .. '_' .. id .. '"'
+        end)
+        for _, id in ipairs(roots) do
+            copy = HUD.stampRoot(copy, color .. '_' .. id, 'visibility="' .. color .. '" scale="0 0 0"')
+        end
+        parts[#parts + 1] = copy
+    end
+    return table.concat(parts)
+end
+
+function HUD.confirmXmlFor(color)
+    local p = color .. '_'
+    return table.concat({
+        '<Panel id="', p, 'pnlSelConfirm" width="420" height="150" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetMin="-210 40" offsetMax="210 190" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false" color="#0a0a1aF0" active="true" visibility="', color, '" scale="0 0 0">',
+        '<VerticalLayout spacing="8" padding="14 14 12 12" childAlignment="UpperCenter">',
+        '<Text fontSize="15" fontStyle="Bold" color="#FFD700" alignment="MiddleCenter" preferredHeight="24">Choose this character?</Text>',
+        '<Text id="', p, 'txtSelConfirm" fontSize="12" color="#DDDDDD" alignment="MiddleCenter" horizontalOverflow="Wrap" preferredHeight="40">—</Text>',
+        '<HorizontalLayout spacing="10" preferredHeight="40">',
+        '<Button id="', p, 'btnSelConfirmYes" fontSize="13" textColor="#F5ECD7" colors="#1B6B3A|#27AE60|#145A32|#1B6B3A" preferredHeight="40" onClick="onSelConfirmYes" tooltip="Lock in this character card as your choice (same as the side-panel confirm button).">✔  Yes, choose it</Button>',
+        '<Button id="', p, 'btnSelConfirmNo" fontSize="13" textColor="#F5ECD7" colors="#922B21|#E74C3C|#641E16|#922B21" preferredHeight="40" onClick="onSelConfirmNo" tooltip="Keep deciding. Drop another character card into your hand or area, or use the side-panel button later.">✖  No, not yet</Button>',
+        '</HorizontalLayout></VerticalLayout></Panel>',
     })
 end
 
@@ -2099,70 +2195,50 @@ function onBtnSetupTabUniques(player)
 end
 
 function hudApply()
-    for _, variant in ipairs(HUD.LAYOUT_VARIANTS) do
-        local shown = HUD.colorsWhere(function(c)
-            local p = HUD.prefOf(c)
-            return p.layout == variant.layout and p.theme == variant.theme
-        end)
-        HUD.setVis(variant.root, shown)
-        if variant.layout == 'card' then
-            local body = HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'card' and p.theme == variant.theme and not HUD.minimized[c]
-            end)
-            HUD.setVis(HUD.xid(variant.prefix, 'mainBody'), body)
-            HUD.setVis(HUD.xid(variant.prefix, 'btnHudMin'), body)
-            HUD.setVis(HUD.xid(variant.prefix, 'btnHudRestore'), HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'card' and p.theme == variant.theme and HUD.minimized[c]
-            end))
-            HUD.setVis(HUD.xid(variant.prefix, 'btnHudCompact'), HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'card' and p.theme == variant.theme and not HUD.compact[c]
-            end))
-            HUD.setVis(HUD.xid(variant.prefix, 'btnHudFull'), HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'card' and p.theme == variant.theme and HUD.compact[c]
-            end))
-            local full = HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'card' and p.theme == variant.theme and not HUD.compact[c]
-            end)
-            HUD.setVis(HUD.xid(variant.prefix, 'hudSec1'), full)
-            HUD.setVis(HUD.xid(variant.prefix, 'hudSec2'), full)
-            HUD.setVis(HUD.xid(variant.prefix, 'hudSec3'), full)
-            HUD.setVis(HUD.xid(variant.prefix, 'txtMode'), full)
-        elseif variant.layout == 'ribbon' then
-            local targeting = false
-            pcall(function()
-                targeting = tostring(UI.getAttribute('pnlTarget', 'active') or ''):lower() ~= 'false'
-                    or tostring(UI.getAttribute('pnlTargetPlayer', 'active') or ''):lower() ~= 'false'
-            end)
-            HUD.setVis(HUD.xid(variant.prefix, 'ribbonTarget'), targeting and shown or {})
-            local playerTargeting = false
-            pcall(function()
-                playerTargeting = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower() ~= 'false'
-            end)
-            pcall(function()
-                UI.setAttribute(HUD.xid(variant.prefix, 'ribbonTarget'), 'preferredHeight', playerTargeting and '242' or '154')
-            end)
-            HUD.setVis(HUD.xid(variant.prefix, 'ribbonDrawer'), HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'ribbon' and p.theme == variant.theme and (HUD.ribbonDrawer[c] or targeting)
-            end))
-        elseif variant.layout == 'pill' then
-            HUD.setVis(HUD.xid(variant.prefix, 'pillDetails'), HUD.colorsWhere(function(c)
-                local p = HUD.prefOf(c)
-                return p.layout == 'pill' and p.theme == variant.theme and HUD.pillExpanded[c]
-            end))
+    local targeting = false
+    pcall(function()
+        targeting = tostring(UI.getAttribute('pnlTarget', 'active') or ''):lower() ~= 'false'
+            or tostring(UI.getAttribute('pnlTargetPlayer', 'active') or ''):lower() ~= 'false'
+    end)
+    local playerTargeting = false
+    pcall(function()
+        playerTargeting = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower() ~= 'false'
+    end)
+    for _, color in ipairs(HUD.COLORS) do
+        local pref = HUD.prefOf(color)
+        for _, variant in ipairs(HUD.LAYOUT_VARIANTS) do
+            local shown = pref.layout == variant.layout and pref.theme == variant.theme
+            HUD.setSeatShown(color, variant.root, shown)
+            if variant.layout == 'card' then
+                local body = shown and not HUD.minimized[color]
+                pcall(function()
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'mainBody')), 'active', body and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'btnHudMin')), 'active', body and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'btnHudRestore')), 'active', (shown and HUD.minimized[color]) and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'btnHudCompact')), 'active', (shown and not HUD.compact[color]) and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'btnHudFull')), 'active', (shown and HUD.compact[color]) and 'true' or 'false')
+                    local full = shown and not HUD.compact[color]
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'hudSec1')), 'active', full and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'hudSec2')), 'active', full and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'hudSec3')), 'active', full and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'txtMode')), 'active', full and 'true' or 'false')
+                end)
+            elseif variant.layout == 'ribbon' then
+                pcall(function()
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'ribbonTarget')), 'active', (shown and targeting) and 'true' or 'false')
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'ribbonTarget')), 'preferredHeight', playerTargeting and '242' or '154')
+                    local drawer = shown and (HUD.ribbonDrawer[color] or targeting)
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'ribbonDrawer')), 'active', drawer and 'true' or 'false')
+                end)
+            elseif variant.layout == 'pill' then
+                pcall(function()
+                    HUD.rawSetAttribute(HUD.seatId(color, HUD.xid(variant.prefix, 'pillDetails')), 'active', (shown and HUD.pillExpanded[color]) and 'true' or 'false')
+                end)
+            end
         end
+        HUD.setSeatShown(color, 'pnlUiPicker', HUD.pickerOpen[color] and pref.theme == 'medieval')
+        HUD.setSeatShown(color, 'md_pnlUiPicker', HUD.pickerOpen[color] and pref.theme == 'modern')
     end
-    HUD.setVis('pnlUiPicker', HUD.colorsWhere(function(c)
-        return HUD.pickerOpen[c] and HUD.prefOf(c).theme == 'medieval'
-    end))
-    HUD.setVis('md_pnlUiPicker', HUD.colorsWhere(function(c)
-        return HUD.pickerOpen[c] and HUD.prefOf(c).theme == 'modern'
-    end))
     if HUD.refreshBodyHeightForPrefix then
         HUD.refreshBodyHeightForPrefix('')
         HUD.refreshBodyHeightForPrefix('md_')
@@ -2223,6 +2299,8 @@ function HUD.refreshPillDock()
         if botsOpen then detailsH = detailsH + 96 end
         pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
+        HUD.fanoutSeat('pl_pillDetails', 'preferredHeight', tostring(detailsH))
+        HUD.fanoutSeat('plmd_pillDetails', 'preferredHeight', tostring(detailsH))
         h = h + detailsH + 3
     end
     if h < 110 then h = 110 end
@@ -2230,6 +2308,8 @@ function HUD.refreshPillDock()
         HUD.pillDockHeight = h
         pcall(function() UI.setAttribute('pl_pillDock', 'height', tostring(h)) end)
         pcall(function() UI.setAttribute('plmd_pillDock', 'height', tostring(h)) end)
+        HUD.fanoutSeat('pl_pillDock', 'height', tostring(h))
+        HUD.fanoutSeat('plmd_pillDock', 'height', tostring(h))
     end
 end
 
@@ -2261,6 +2341,10 @@ function HUD.refreshRibbonCompact()
         pcall(function() UI.setAttribute('rbmd_txtRibbonGold' .. c, 'text', line) end)
         pcall(function() UI.setValue('rb_txtRibbonGold' .. c, line) end)
         pcall(function() UI.setValue('rbmd_txtRibbonGold' .. c, line) end)
+        HUD.fanoutSeat('rb_txtRibbonGold' .. c, 'text', line)
+        HUD.fanoutSeat('rbmd_txtRibbonGold' .. c, 'text', line)
+        HUD.fanoutSeatValue('rb_txtRibbonGold' .. c, line)
+        HUD.fanoutSeatValue('rbmd_txtRibbonGold' .. c, line)
     end
 end
 
@@ -2308,6 +2392,8 @@ function HUD.refreshRibbonDrawer()
         HUD.ribbonDrawerHeight = h
         pcall(function() UI.setAttribute('rb_ribbonDrawer', 'height', tostring(h)) end)
         pcall(function() UI.setAttribute('rbmd_ribbonDrawer', 'height', tostring(h)) end)
+        HUD.fanoutSeat('rb_ribbonDrawer', 'height', tostring(h))
+        HUD.fanoutSeat('rbmd_ribbonDrawer', 'height', tostring(h))
     end
     local drawerOpen = targetingRank or targetingPlayer
     if not drawerOpen then
@@ -2321,6 +2407,13 @@ function HUD.refreshRibbonDrawer()
     local panelH = 40 + (drawerOpen and (h + 4) or 0)
     pcall(function() UI.setAttribute('rb_ribbonPanel', 'height', tostring(panelH)) end)
     pcall(function() UI.setAttribute('rbmd_ribbonPanel', 'height', tostring(panelH)) end)
+    for _, c in ipairs(HUD.COLORS) do
+        local pref = HUD.prefOf(c)
+        local open = targetingRank or targetingPlayer or HUD.ribbonDrawer[c]
+        local seatH = 40 + ((pref.layout == 'ribbon' and open) and (h + 4) or 0)
+        local root = (pref.theme == 'modern') and 'rbmd_ribbonPanel' or 'rb_ribbonPanel'
+        pcall(function() HUD.rawSetAttribute(HUD.seatId(c, root), 'height', tostring(seatH)) end)
+    end
 end
 
 function hudRefreshPickerButtons(color)
@@ -2330,7 +2423,7 @@ function hudRefreshPickerButtons(color)
     local pal = HUD.palette(p.theme)
     local function paint(id, on, onKey)
         pcall(function()
-            UI.setAttribute(prefix .. id, 'colors', on and pal[onKey] or pal.btnMuted)
+            HUD.rawSetAttribute(HUD.seatId(color, prefix .. id), 'colors', on and pal[onKey] or pal.btnMuted)
         end)
     end
     paint('btnUiLayoutCard', p.layout == 'card', 'btnPrimary')
@@ -2748,7 +2841,7 @@ function buildUI()
        pivot="0 0"
        offsetMin="70 10" offsetMax="310 54"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#2A1C12F5" active="true" visibility="HudHidden">
+       color="#2A1C12F5" active="true" scale="0 0 0">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Setup Hub</Text>
@@ -2765,7 +2858,7 @@ function buildUI()
        pivot="0 0"
        offsetMin="70 62" offsetMax="310 106"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#2A1C12F5" active="true" visibility="HudHidden">
+       color="#2A1C12F5" active="true" scale="0 0 0">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Unique Districts</Text>
@@ -2783,7 +2876,7 @@ function buildUI()
        pivot="0.5 0.5"
        offsetMin="-240 -300" offsetMax="240 300"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#0a0a1aF0" active="true" visibility="HudHidden">
+       color="#0a0a1aF0" active="true" scale="0 0 0">
   <VerticalLayout spacing="6" padding="14 14 14 14" childAlignment="UpperCenter">
 
     <HorizontalLayout spacing="4" preferredHeight="32">
@@ -2832,7 +2925,7 @@ function buildUI()
        pivot="0.5 0.5"
        offsetMin="-210 40" offsetMax="210 190"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#0a0a1aF0" active="true" visibility="HudHidden">
+       color="#0a0a1aF0" active="true" visibility="HudHidden" scale="0 0 0" raycastTarget="false">
   <VerticalLayout spacing="8" padding="14 14 12 12" childAlignment="UpperCenter">
     <Text fontSize="15" fontStyle="Bold" color="#FFD700"
           alignment="MiddleCenter" preferredHeight="24">Choose this character?</Text>
@@ -2852,7 +2945,11 @@ function buildUI()
 </Panel>
 
 <!-- HUD layouts are appended from HUD.buildLayoutsXml() -->
-]], rankRows) .. (HUD.buildLayoutsXml and HUD.buildLayoutsXml() or ''))
+]], rankRows) .. (HUD.buildLayoutsXml and HUD.buildLayoutsXml() or '') .. (function()
+        local bits = {}
+        for _, color in ipairs(HUD.COLORS) do bits[#bits + 1] = HUD.confirmXmlFor(color) end
+        return table.concat(bits)
+    end)())
 
     -- Populate the initial scenario cast display
     refreshScenarioDisplay()
@@ -5022,7 +5119,9 @@ end
 
 function selectionPopupHide()
     popup.guid, popup.color, popup.step = nil, nil, nil
-    pcall(function() HUD.setDragShown(POPUP_ID, false) end)
+    pcall(function()
+        for _, c in ipairs(HUD.COLORS) do HUD.setSeatShown(c, POPUP_ID, false) end
+    end)
 end
 
 local function showPopup(color, guid, where)
@@ -5039,7 +5138,9 @@ local function showPopup(color, guid, where)
     pcall(function()
         UI.setValue('txtSelConfirm', label..' is '..whereTxt..'. Choose '..label..pickNum..'?')
         UI.setAttribute('btnSelConfirmYes', 'text', '✔  Yes, choose '..name)
-        HUD.setDragShown(POPUP_ID, true, color)
+        HUD.rawSetValue(HUD.seatId(color, 'txtSelConfirm'), label..' is '..whereTxt..'. Choose '..label..pickNum..'?')
+        HUD.rawSetAttribute(HUD.seatId(color, 'btnSelConfirmYes'), 'text', '✔  Yes, choose '..name)
+        for _, c in ipairs(HUD.COLORS) do HUD.setSeatShown(c, POPUP_ID, c == color) end
     end)
 end
 
@@ -11863,6 +11964,7 @@ function HUD.refreshBodyHeightForPrefix(prefix)
     if HUD.bodyHeights[prefix] ~= total then
         HUD.bodyHeights[prefix] = total
         pcall(function() UI.setAttribute(HUD.xid(prefix, 'mainBody'), 'height', tostring(total)) end)
+        HUD.fanoutSeat(HUD.xid(prefix, 'mainBody'), 'height', tostring(total))
     end
     return total
 end
