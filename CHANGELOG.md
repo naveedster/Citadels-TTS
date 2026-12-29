@@ -2,9 +2,28 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
-## Unreleased (main) — Reset Table crash fix
+## Unreleased (main) — Setup Hub and per-player HUD layouts
 
 Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tts/objects/Global.lua`). Not yet republished to the Workshop.
+
+- **Unified Setup Hub** — Character Setup and Unique Districts now share one left-side panel with `Characters` | `Unique Districts` tabs. Unique-district buttons keep a fixed height (`preferredHeight` + `flexibleHeight="0"`) so they no longer stretch. The hub hides when the game starts and comes back on Reset Table / Play Again. Start Game is also on the hub footer.
+- **Per-player UI picker** — each seated player can choose a HUD layout and visual theme without changing anyone else's view (`visibility` + a Lua preferences table). A compact picker appears on load / seat; every layout has a `UI` button to reopen it.
+- **Three synced HUD layouts** sharing the existing state-update pipeline: Floating Card (default, ~270 px, draggable, collapsible), Top Command Ribbon (compact ~600 px bar under the TTS toolbar, with a drop-down drawer), and Minimalist Pill + contextual dock.
+- **Two visual themes**, switchable per player: Medieval Thematic (dark oak, parchment, antique gold `#C8A45D`) and Modern Dark (slate). No external image URLs.
+- Targeting prompts that used to share the duplicate id `txtTargetPrompt` now use `txtTargetPrompt` (rank) and `txtTargetPromptPlayer` (player/district), kept in sync by the HUD pipeline.
+- Main-chunk locals stay under the Lua 5.2 limit of 200 (new HUD state lives on the global `HUD` table).
+- **Playtest fixes:** TTS MoonSharp cannot assign `UI.setAttribute` / `UI.setValue`, so HUD mirroring now shadows `UI` with a proxy table around `HUD.rawUI`. Buttons use explicit `textColor`. The Top Command Ribbon sits below the TTS 2.0 toolbar. The Pill dock starts compact and grows only when details or targeting are open. Setup Hub cast list, icon-button widths, Auto End label, and Floating Card empty padding were tightened.
+- **Follow-up playtest:** `onBtnReady` ignores a click after the last character is chosen, when `G.selectionOrder[G.selectionStep]` is already nil. Ribbon rank targeting wraps the 3 button rows and Cancel instead of leaving empty space under the grid.
+- **Soak-test fixes:** Game Over and Reset Table hide unique-district and turn-action buttons. Start Game is blocked while a reset is in progress, and the reset finalizer no longer re-enables Start after a new game has begun. The Minimalist Pill starts to the right of the Setup Hub so it no longer covers the hub tabs.
+- **Layout-switch fixes:** Card body height is measured per theme prefix. Debug / Auto End / Turn Timer / in-game bot toggles sync `isOn` across all HUD copies. Pill details height follows gold lines and Manage Bots. Game Over hides targeting and the countdown. UI picker buttons highlight the current layout and theme. Ribbon/Pill headers keep `PHASE · Player` and leave the countdown on `txtTurnTimer`. Pill top offset is `-86`. Dynamic button colors stay on each variant's theme. Setup Hub and its minimized tab are draggable.
+- **Compact ribbon:** the Top Command Ribbon is a short top-center bar (~600 px) with phase, character, timer, gold/cards, and the primary turn actions. Abilities, uniques, targeting, scoreboard, and tools live in a dynamically sized drawer. The bar is draggable.
+- **Draggable UI:** every top-level panel and popup can be dragged, including the UI picker, selection confirm popup, Final Scores panel, and the legacy unique-districts tab. Nested targeting panels stay inside their HUD parents. Show/hide does not reset a dragged position.
+- **Ribbon playtest fixes:** targeting opens the ribbon drawer and shows the target buttons. Drag panels stay active and hide with visibility, so a dragged position survives layout switches and Setup Hub minimize. The compact bar shows each player's gold and hand cards, keeps labels on one line, and the default Pill sits clear of the Ribbon.
+- **Load freeze fix:** removed the per-seat HUD copies that multiplied XML ids and froze Tabletop Simulator on load. Pill timer text still shows the countdown only.
+- **Drag persistence:** shared Setup Hub, tabs, and scoreboard hide by scale and skip unchanged visibility writes. A layout or theme switch can still reset that player's dragged HUD position, because TTS rebuilds the panel when visibility changes.
+- **Ribbon prompts:** Blackmail Pay/Refuse and Wizard Done open a closed Ribbon drawer, the same way targeting does.
+
+## Unreleased (main) — Reset Table crash fix
 
 - **Reset Table no longer crashes** with `Value cannot be null. Parameter name: key` right after `Game reset by host.`, and can no longer get stuck on "Resetting...". Root cause: the reset re-scanned the table (`getAllObjects()`) in the same frame as its own `takeObject`/deck-merge calls; TTS raises a .NET exception for that which Lua `pcall` cannot catch. Each step now takes one snapshot before mutating, cards go into home decks via `putObject`, and the steps run on a flat, token-guarded schedule with an always-run finalizer.
 - Re-clicking Reset after ~12s recovers if a previous pass died mid-way; failed steps are reported in chat.

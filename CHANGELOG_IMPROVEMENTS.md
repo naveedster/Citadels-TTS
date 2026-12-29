@@ -254,3 +254,41 @@
   side-button refusal unchanged; random auto-pick fallback leaves no pool card in hand;
   `advanceSelection` spreading a card out of the previous chooser's hand. The same harness
   against `main` reproduces the report (lock-in refused, card recaptured by the hand).
+
+## Setup Hub and per-player HUD layouts (2026-12-28)
+- Character Setup and Unique Districts are one Setup Hub with tabs. Unique-district
+  toggles use `preferredHeight` + `flexibleHeight="0"` so they no longer stretch.
+- Each seated player can pick Floating Card / Top Command Ribbon / Minimalist Pill and
+  Medieval / Modern Dark independently via XML `visibility` and `HUD.prefs`.
+- Canonical HUD ids stay on the medieval Floating Card. `UI.setAttribute` / `UI.setValue`
+  are wrapped so the other layout/theme copies stay in sync.
+- Duplicate `txtTargetPrompt` ids were split; player/district targeting uses
+  `txtTargetPromptPlayer`, mirrored from the original prompt updates.
+- **200-local limit:** all new HUD state lives on the global `HUD` table. Main chunk is
+  195 locals (`luac5.2 -l`).
+- **Verification:** `luac5.2 -p`; generated XML parses with 551 unique ids and no
+  duplicates; every XML handler exists in Lua; mocked-TTS harness covers default card
+  layout, per-player ribbon/theme switch, picker dismiss, setup-tab switching, hub
+  hide/restore, and collapse. Live TTS playtest is still required.
+- **Playtest follow-up:** `HUD.installUiWrap` no longer assigns methods on TTS `UI`
+  userdata. It stores the real API on `HUD.rawUI` and replaces global `UI` with a
+  proxy table. Buttons set `textColor`. Ribbon sits below the TTS 2.0 toolbar. Pill
+  dock height is computed from visible actions/details/targeting. Setup Hub cast
+  list, icon buttons, Auto End label, and Floating Card min height were tightened.
+- **Follow-up playtest:** `onBtnReady` returns when `G.selectionOrder[G.selectionStep]`
+  is nil after the last character pick. Ribbon rank targeting height wraps the 3
+  button rows and Cancel.
+- **Soak-test follow-up:** Reset Table and Game Over hide Smithy/Lab/Museum/Armory
+  and turn-action buttons. `onBtnStart` refuses clicks while `G.resetting` is true,
+  and the reset finalizer skips SETUP UI restore if a new game already started.
+  Pill default position is `384, -68`, to the right of the Setup Hub.
+- **Layout-switch follow-up:** Card body height is measured per `''` / `md_` prefix.
+  Toggle `isOn` is synced across all HUD copies. Pill details height follows gold
+  lines and Manage Bots. Game Over hides targeting and the countdown. Picker
+  buttons highlight the current layout/theme. Headers no longer duplicate the
+  timer. Pill offset is `384, -86`. Dynamic button colors stay theme-local.
+  Setup Hub and its minimized tab are draggable.
+- **Compact ribbon:** Top Command Ribbon is a ~600 px top-center bar at y `-86`.
+  The bar shows phase, character, timer, gold/cards, and primary turn actions.
+  Abilities, uniques, targeting, scoreboard, and tools live in a drawer sized to
+  its contents. The bar is draggable.
