@@ -6114,10 +6114,19 @@ end
 --  has one of the interactive unique districts in their city.
 -- ============================================================
 
+-- Bewitched players gather only; unique district buttons belong to the Witch on resume.
+function witchBewitchedGatherOnly()
+    return G.bewitchedChar ~= nil
+       and G.witchColor ~= nil
+       and G.currentChar == G.bewitchedChar
+       and G.witchResuming ~= true
+end
+
 function onBtnUniqueAbility(player)
     if G.phase ~= 'TURN' then return end
     if player.color ~= G.currentColor then logTo(player.color,'Not your turn!'); return end
     local color = player.color
+    if witchBewitchedGatherOnly() then logTo(color, 'Bewitched: gather only. Unique district abilities wait for the Witch.'); return end
     if requireBlackmailResolved(color, 'using Smithy') then return end
     -- Smithy dedicated button
     if hasUnique(color, 'Smithy') then
@@ -6183,6 +6192,7 @@ function onBtnDistrictLab(player)
     if G.phase ~= 'TURN' then return end
     if player.color ~= G.currentColor then logTo(player.color,'Not your turn!'); return end
     local color = player.color
+    if witchBewitchedGatherOnly() then logTo(color, 'Bewitched: gather only. Unique district abilities wait for the Witch.'); return end
     if requireBlackmailResolved(color, 'using Laboratory') then return end
     if not hasUnique(color,'Laboratory') then return end
 
@@ -6221,6 +6231,7 @@ function onBtnDistrictMuseum(player)
     if G.phase ~= 'TURN' then return end
     if player.color ~= G.currentColor then logTo(player.color,'Not your turn!'); return end
     local color = player.color
+    if witchBewitchedGatherOnly() then logTo(color, 'Bewitched: gather only. Unique district abilities wait for the Witch.'); return end
     if requireBlackmailResolved(color, 'using Museum') then return end
     if not hasUnique(color,'Museum') then return end
     if G.museumUsed then logTo(color,'Museum already used this turn!'); return end
@@ -6269,6 +6280,7 @@ function onBtnDistrictArmory(player)
     if G.phase ~= 'TURN' then return end
     if player.color ~= G.currentColor then logTo(player.color,'Not your turn!'); return end
     local color = player.color
+    if witchBewitchedGatherOnly() then logTo(color, 'Bewitched: gather only. Unique district abilities wait for the Witch.'); return end
     if requireBlackmailResolved(color, 'using Armory') then return end
     if not hasUnique(color,'Armory') then return end
     if G.armoryUsed then logTo(color,'Armory already used this turn!'); return end
@@ -6588,6 +6600,17 @@ function refreshUniqueAbilityButton(color)
         btn('btnDistrictLab',   false)
         btn('btnDistrictMuseum',false)
         btn('btnDistrictArmory',false)
+        return
+    end
+
+    -- Bewitched mini-turn: gather only. Hide Smithy / Lab / Museum / Armory.
+    if witchBewitchedGatherOnly and witchBewitchedGatherOnly() then
+        btn('btnUniqueAbility', false)
+        btn('btnDistrictLab',   false)
+        btn('btnDistrictMuseum',false)
+        btn('btnDistrictArmory',false)
+        refreshCharacterAbilityButtons(color)
+        if color == G.currentColor then scheduleAutoEndTurnCheck(color, 0.05) end
         return
     end
 
@@ -7067,6 +7090,14 @@ function resumeWitchTurn(e)
     -- Witch already gathered — if the bewitched character was blackmailed, resolve it now
     G.blackmailNeedsGather = false
 
+    -- Witch uses her OWN city and gold. Reset once-per-turn unique flags so the
+    -- bewitched gather-only mini-turn cannot consume (or leak) them.
+    G.labUsed = false; G.labPending = false; G.labPendingDiscarded = false; G.labPendingCardName = nil
+    G.smithyUsed = false; G.necropolisMode = false; G.necropolisUsed = false
+    G.museumUsed = false
+    G.armoryUsed = false; G.armoryUser = nil
+    G.theaterUsed = G.theaterUsed or {}; G.theaterUsed[G.witchColor] = false
+
     -- Build limit inherits from bewitched character's rules
     if e.guid == GUID.architect   then G.buildLimit = 3
     elseif e.guid == GUID.scholar  then G.buildLimit = 2
@@ -7109,6 +7140,12 @@ function resumeWitchTurn(e)
     -- Witch already gathered on her initial turn — no second gather in resume phase
     btn('btnGold', false); btn('btnDraw', false)
     btn('btnEnd', true)
+
+    -- Unique district buttons must match the Witch's city, not the bewitched player's.
+    -- UI.setAttribute is mirrored across Card / Ribbon / Pill and both themes.
+    refreshUniqueAbilityButton(G.witchColor)
+    if hudApply then pcall(hudApply) end
+    if hudScheduleBodyHeight then hudScheduleBodyHeight() end
 
     -- If the bewitched character was blackmailed, Witch must resolve it now
     -- (blackmailNeedsGather was already cleared above since Witch already gathered)
@@ -13230,6 +13267,15 @@ end
 -- Use any available interactive unique district abilities during the bot's turn.
 -- Calls onDone() when finished (may be async if multiple abilities chain).
 local function botUseUniqueAbilities(color, onDone)
+    -- Bewitched bots gather only. Witch bots use uniques on resume, with the Witch's city.
+    if witchBewitchedGatherOnly and witchBewitchedGatherOnly() then
+        onDone()
+        return
+    end
+    if G.currentChar == GUID.witch and not G.witchResuming then
+        onDone()
+        return
+    end
     if BOT and BOT.shouldForgetUnique and BOT.shouldForgetUnique(color) then
         if G.debugMode then
             print('[BOT DBG] '..color..'('..BOT.diffLabel(color)..') forgot a district ability this turn')
