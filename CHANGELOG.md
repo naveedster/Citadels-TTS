@@ -9,6 +9,7 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - **No-cheat targeting** — bots no longer look up hidden character owners or other players' hands except when a character ability legally reveals that hand (Spy / Wizard / Seer / Emperor card take). Face-up discards are skipped.
 - **Think time and optional flavor** — bots wait a slightly varied 0.6–2.0s. Rare in-theme chat lines sit behind a toggle that is off by default. Debug Logging prints one `[BOT DBG]` reason line per sampled decision.
 - Headless harness: `lua5.2 tools/bot_harness.lua`.
+- Difficulty controls stay inside Setup Hub and Manage Bots. Manage Bots grows the Card body, Pill dock, and compact ribbon drawer to fit Easy / Normal / Hard, per-bot cycle buttons, and flavor chat, with no scrolling.
 
 ## Unreleased (main) — Setup Hub and per-player HUD layouts
 
@@ -26,6 +27,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - **Layout-switch fixes:** Card body height is measured per theme prefix. Debug / Auto End / Turn Timer / in-game bot toggles sync `isOn` across all HUD copies. Pill details height follows gold lines and Manage Bots. Game Over hides targeting and the countdown. UI picker buttons highlight the current layout and theme. Ribbon/Pill headers keep `PHASE · Player` and leave the countdown on `txtTurnTimer`. Pill top offset is `-86`. Dynamic button colors stay on each variant's theme. Setup Hub and its minimized tab are draggable.
 - **Compact ribbon:** the Top Command Ribbon is a short top-center bar (~600 px) with phase, character, timer, gold/cards, and the primary turn actions. Abilities, uniques, targeting, scoreboard, and tools live in a dynamically sized drawer. The bar is draggable.
 - **Draggable UI:** every top-level panel and popup can be dragged, including the UI picker, selection confirm popup, Final Scores panel, and the legacy unique-districts tab. Nested targeting panels stay inside their HUD parents. Show/hide does not reset a dragged position.
+- **Ribbon playtest fixes:** targeting opens the ribbon drawer and shows the target buttons. Drag panels stay active and hide with visibility, so a dragged position survives layout switches and Setup Hub minimize. The compact bar shows each player's gold and hand cards, keeps labels on one line, and the default Pill sits clear of the Ribbon.
 
 ## Unreleased (main) — Reset Table crash fix
 

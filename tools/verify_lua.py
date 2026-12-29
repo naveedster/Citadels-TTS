@@ -93,7 +93,8 @@ def main():
     if dups:
         errors.append('duplicate XML ids: ' + ', '.join(dups[:30]))
 
-    handlers = set(re.findall(r'\bon(?:Click|ValueChanged)="([^"]+)"', xml))
+    handler_refs = re.findall(r'\bon(?:Click|ValueChanged)="([^"]+)"', xml)
+    handlers = set(handler_refs)
     text = LUA.read_text(encoding='utf-8', errors='replace')
     missing = []
     for h in sorted(handlers):
@@ -108,7 +109,11 @@ def main():
         ):
             continue
         missing.append(h)
-    print(f'XML handlers: {len(handlers)}')
+    # Count every onClick/onValueChanged attribute in generated XML, matching
+    # the HUD branch checker. Unique names collapse the six HUD copies and
+    # Setup Hub repeats of the same callback.
+    print(f'XML handler references: {len(handler_refs)}')
+    print(f'XML unique handler names: {len(handlers)}')
     if missing:
         errors.append('missing callbacks: ' + ', '.join(missing))
     else:

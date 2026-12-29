@@ -1602,11 +1602,36 @@ function HUD.colorsWhere(pred)
     return keep
 end
 
+-- Empty visibility shows an element to everyone. "HudHidden" matches no TTS
+-- visibility target, so a drag panel can stay active and keep its offset.
+HUD.HIDE_VIS = 'HudHidden'
+HUD.DRAG_PANELS = {
+    mainPanel=true, md_mainPanel=true,
+    rb_ribbonPanel=true, rbmd_ribbonPanel=true,
+    pl_pillPanel=true, plmd_pillPanel=true,
+    setupPanel=true, pnlSetupTab=true, pnlUqTab=true,
+    pnlUiPicker=true, md_pnlUiPicker=true,
+    pnlScoreboard=true, pnlSelConfirm=true,
+}
+
 function HUD.setVis(id, colors)
     local vis = table.concat(colors or {}, '|')
+    local drag = HUD.DRAG_PANELS[id]
+    if drag and vis == '' then vis = HUD.HIDE_VIS end
     pcall(function()
         HUD.rawSetAttribute(id, 'visibility', vis)
-        HUD.rawSetAttribute(id, 'active', (#(colors or {}) > 0) and 'true' or 'false')
+        if drag then
+            HUD.rawSetAttribute(id, 'active', 'true')
+        else
+            HUD.rawSetAttribute(id, 'active', (#(colors or {}) > 0) and 'true' or 'false')
+        end
+    end)
+end
+
+function HUD.setDragShown(id, shown, vis)
+    pcall(function()
+        HUD.rawSetAttribute(id, 'active', 'true')
+        HUD.rawSetAttribute(id, 'visibility', shown and (vis or '') or HUD.HIDE_VIS)
     end)
 end
 
@@ -1664,6 +1689,41 @@ function HUD.setThemedColors(id, palKey)
     end
 end
 
+function HUD.prefixOf(id)
+    id = tostring(id or '')
+    if id:sub(1, 5) == 'rbmd_' or id:sub(1, 5) == 'plmd_' then return id:sub(1, 5) end
+    if id:sub(1, 3) == 'md_' or id:sub(1, 3) == 'rb_' or id:sub(1, 3) == 'pl_' then return id:sub(1, 3) end
+    return ''
+end
+
+function HUD.ribbonBarText(id, prefix, value)
+    if prefix ~= 'rb_' and prefix ~= 'rbmd_' then return value end
+    local text = tostring(value or '')
+    if id == 'txtHdrInfo' then
+        text = text:gsub('^SELECTION', 'SEL'):gsub('^GAME OVER', 'OVER')
+    elseif id == 'txtTurn' then
+        text = text:gsub('\n', ' ')
+        text = text:gsub('^Turn:%s*', ''):gsub('^Selecting:%s*', 'Pick ')
+        text = text:gsub('^Witch turn:%s*', '')
+        text = text:gsub('%s*%b()%s*', '')
+    elseif id == 'txtTurnTimer' then
+        text = text:gsub('%s*·%s*%S+%s*$', '')
+    elseif id == 'btnStart' then
+        if text:find('Play Again', 1, true) then text = 'Again'
+        elseif text:find('Resetting', 1, true) then text = 'Reset'
+        else text = 'Start' end
+    elseif id == 'btnReady' then
+        text = 'Ready'
+    elseif id == 'btnGold' then
+        text = 'Gold'
+    elseif id == 'btnDraw' then
+        text = 'Draw'
+    elseif id == 'btnEnd' then
+        text = 'End'
+    end
+    return text
+end
+
 function HUD.mirrorAttribute(id, attr, value)
     if not HUD.MIRROR_ATTRS[attr] then return end
     local known = false
@@ -1674,9 +1734,11 @@ function HUD.mirrorAttribute(id, attr, value)
     local ids = HUD.mirrorIdList(id)
     for i = 2, #ids do
         local mirrored = value
+        local prefix = HUD.prefixOf(ids[i])
         if attr == 'colors' then
-            local prefix = ids[i]:match('^(md_|rbmd_|rb_|plmd_|pl_)') or ''
             mirrored = HUD.remapColors(prefix, value)
+        elseif attr == 'text' then
+            mirrored = HUD.ribbonBarText(id, prefix, value)
         end
         pcall(function() HUD.rawSetAttribute(ids[i], attr, mirrored) end)
     end
@@ -1690,8 +1752,10 @@ function HUD.mirrorValue(id, value)
     if not known then return end
     local ids = HUD.mirrorIdList(id)
     for i = 2, #ids do
-        pcall(function() HUD.rawSetValue(ids[i], value) end)
-        pcall(function() HUD.rawSetAttribute(ids[i], 'text', value) end)
+        local prefix = HUD.prefixOf(ids[i])
+        local mirrored = HUD.ribbonBarText(id, prefix, value)
+        pcall(function() HUD.rawSetValue(ids[i], mirrored) end)
+        pcall(function() HUD.rawSetAttribute(ids[i], 'text', mirrored) end)
     end
 end
 
@@ -1810,9 +1874,9 @@ function HUD.xmlTools(prefix, pal)
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec3'), '" spacing="3" flexibleHeight="0" childForceExpandHeight="false">',
         '<Button id="', x('btnBotsToggle'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>',
-        '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="196" flexibleHeight="0">',
+        '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="206" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
-        '<Text fontSize="9" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Toggle computer players:</Text>',
+        '<Text fontSize="9" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Toggle computer players:</Text>',
         '<HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">',
         '<Toggle id="', x('togBotG_Red'), '" fontSize="9" color="#FF6666" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Red</Toggle>',
         '<Toggle id="', x('togBotG_Green'), '" fontSize="9" color="#66FF66" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Green</Toggle>',
@@ -1825,13 +1889,13 @@ function HUD.xmlTools(prefix, pal)
         '<Toggle id="', x('togBotG_Orange'), '" fontSize="9" color="#FFAA44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Orange</Toggle>',
         '<Toggle id="', x('togBotG_Purple'), '" fontSize="9" color="#CC88FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Purple</Toggle>',
         '</HorizontalLayout>',
-        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Default difficulty</Text>',
+        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Difficulty</Text>',
         '<HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">',
         '<Button id="', x('btnBotDiffEasyG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Easy bots: looser play, more mistakes.">Easy</Button>',
         '<Button id="', x('btnBotDiffNormalG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Normal bots: solid play with occasional slips.">Normal</Button>',
         '<Button id="', x('btnBotDiffHardG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Hard bots: stronger heuristics, still beatable.">Hard</Button>',
         '</HorizontalLayout>',
-        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Per-bot difficulty (click to cycle)</Text>',
+        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Per-bot (click)</Text>',
         '<HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">',
         '<Button id="', x('btnBotDiffG_Red'), '" fontSize="8" textColor="#FF6666" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Red bot difficulty">R N</Button>',
         '<Button id="', x('btnBotDiffG_Green'), '" fontSize="8" textColor="#66FF66" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Green bot difficulty">G N</Button>',
@@ -1844,7 +1908,7 @@ function HUD.xmlTools(prefix, pal)
         '<Button id="', x('btnBotDiffG_Orange'), '" fontSize="8" textColor="#FFAA44" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Orange bot difficulty">O N</Button>',
         '<Button id="', x('btnBotDiffG_Purple'), '" fontSize="8" textColor="#CC88FF" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Purple bot difficulty">U N</Button>',
         '</HorizontalLayout>',
-        '<Toggle id="', x('togBotFlavorG'), '" fontSize="9" color="', pal.muted, '" preferredHeight="18" flexibleHeight="0" onValueChanged="onBotFlavorToggle" tooltip="Rare short in-theme bot chat lines. Off by default.">Bot flavor chat</Toggle>',
+        '<Toggle id="', x('togBotFlavorG'), '" fontSize="9" color="', pal.muted, '" preferredHeight="18" flexibleHeight="0" onValueChanged="onBotFlavorToggle" tooltip="Rare short in-theme bot chat lines. Off by default.">Flavor chat</Toggle>',
         '</VerticalLayout></Panel></VerticalLayout>',
     })
 end
@@ -1913,17 +1977,17 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Panel id="', x('ribbonPanel'), '" width="600" height="40" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<Panel id="', x('ribbonBar'), '" rectAlignment="UpperCenter" width="600" height="40" color="', pal.header, '" tooltip="Drag this bar to move the Citadels ribbon.">',
         '<HorizontalLayout spacing="4" padding="6 4 6 4" childForceExpandHeight="false" childForceExpandWidth="false">',
-        '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" preferredWidth="108" flexibleWidth="0" alignment="MiddleLeft">SETUP</Text>',
-        '<Text id="', x('txtTurn'), '" fontSize="10" color="', pal.turn, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft" preferredHeight="32" flexibleHeight="0">—</Text>',
-        '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="48" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0" active="false">⏱ —</Text>',
-        '<Text id="', x('txtRibbonGold'), '" fontSize="10" color="', pal.gold, '" preferredWidth="72" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">—</Text>',
-        '<Button id="', x('btnStart'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnPrimary, '" preferredWidth="52" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶ Start</Button>',
-        '<Button id="', x('btnReady'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="54" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="✔ Ready" tooltip="Confirm your character selection."></Button>',
-        '<Button id="', x('btnGold'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnGold, '" preferredWidth="50" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn.">💰 Gold</Button>',
-        '<Button id="', x('btnDraw'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="52" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw district cards, keep some, return the rest.">🃏 Draw</Button>',
-        '<Button id="', x('btnEnd'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDanger, '" preferredWidth="46" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn.">⏭ End</Button>',
-        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide abilities, scoreboard, bots, and tools (only for you).">▾</Button>',
-        '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
+        '<Text id="', x('txtHdrInfo'), '" fontSize="10" fontStyle="Bold" color="', pal.gold, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft" horizontalOverflow="Overflow" verticalOverflow="Truncate">SETUP</Text>',
+        '<Text id="', x('txtTurn'), '" fontSize="9" color="', pal.turn, '" preferredWidth="78" flexibleWidth="0" alignment="MiddleLeft" preferredHeight="32" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">—</Text>',
+        '<Text id="', x('txtTurnTimer'), '" fontSize="10" color="', pal.accent, '" preferredWidth="46" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate" active="false">⏱ —</Text>',
+        HUD.ribbonGoldXml(prefix, pal),
+        '<Button id="', x('btnStart'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnPrimary, '" preferredWidth="48" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">Start</Button>',
+        '<Button id="', x('btnReady'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="44" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="Ready" tooltip="Confirm your character selection."></Button>',
+        '<Button id="', x('btnGold'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnGold, '" preferredWidth="40" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn.">Gold</Button>',
+        '<Button id="', x('btnDraw'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="40" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw district cards, keep some, return the rest.">Draw</Button>',
+        '<Button id="', x('btnEnd'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDanger, '" preferredWidth="36" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn.">End</Button>',
+        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide abilities, scoreboard, bots, and tools (only for you).">▾</Button>',
+        '<Button id="', x('btnUiOpen'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
         '<Panel id="', x('ribbonDrawer'), '" rectAlignment="UpperCenter" offsetXY="0 -42" width="600" height="220" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
@@ -1955,7 +2019,7 @@ function HUD.buildPillXml(prefix, theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
         '<!-- Minimalist Pill + Contextual Dock (', theme, ') -->',
-        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="384 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="1272 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<Panel id="', x('pillBar'), '" rectAlignment="UpperCenter" width="340" height="36" color="', pal.header, '" tooltip="Drag this pill to move it.">',
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
@@ -2038,18 +2102,16 @@ function setupHubShow(on)
     HUD.setupVisible = on and true or false
     if on then
         HUD.setupMinimized = false
-        pcall(function()
-            UI.setAttribute('setupPanel', 'active', 'true')
-            UI.setAttribute('pnlSetupTab', 'active', 'false')
-            UI.setAttribute('pnlUqTab', 'active', 'false')
-        end)
+        HUD.setDragShown('setupPanel', true)
+        HUD.setDragShown('pnlSetupTab', false)
+        HUD.setDragShown('pnlUqTab', false)
         setupHubApplyTab()
     else
+        HUD.setDragShown('setupPanel', false)
+        HUD.setDragShown('pnlSetupTab', false)
+        HUD.setDragShown('pnlUqTab', false)
         pcall(function()
-            UI.setAttribute('setupPanel', 'active', 'false')
-            UI.setAttribute('pnlSetupTab', 'active', 'false')
             UI.setAttribute('pnlUniqueDist', 'active', 'false')
-            UI.setAttribute('pnlUqTab', 'active', 'false')
         end)
     end
 end
@@ -2186,7 +2248,7 @@ function HUD.refreshPillDock()
             local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
             botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
         end)
-        if botsOpen then detailsH = detailsH + 202 end
+        if botsOpen then detailsH = detailsH + 212 end
         pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         h = h + detailsH + 3
@@ -2199,20 +2261,39 @@ function HUD.refreshPillDock()
     end
 end
 
+function HUD.ribbonGoldXml(prefix, pal)
+    local x = function(id) return HUD.xid(prefix, id) end
+    local bits = {
+        '<Panel id="', x('txtRibbonGold'), '" preferredWidth="62" preferredHeight="32" flexibleWidth="0" flexibleHeight="0" color="#00000000">',
+    }
+    for _, c in ipairs(HUD.COLORS) do
+        bits[#bits + 1] = '<Text id="' .. x('txtRibbonGold') .. c .. '" visibility="' .. c .. '" fontSize="9" color="' .. pal.gold .. '" alignment="MiddleCenter" horizontalOverflow="Overflow" verticalOverflow="Truncate">—</Text>'
+    end
+    bits[#bits + 1] = '</Panel>'
+    return table.concat(bits)
+end
+
 function HUD.refreshRibbonCompact()
-    local line = '—'
     local g = G or {}
-    local who = g.currentColor
-    if (not who or who == '') and g.selectionOrder and g.selectionStep then
-        who = g.selectionOrder[g.selectionStep]
+    for _, c in ipairs(HUD.COLORS) do
+        local line = '—'
+        if g.gold then
+            local cards = 0
+            pcall(function()
+                local p = Player[c]
+                if p and p.getHandObjects then cards = #(p.getHandObjects() or {}) end
+            end)
+            line = tostring(g.gold[c] or 0) .. 'g · ' .. tostring(cards) .. 'c'
+        end
+        pcall(function() UI.setAttribute('rb_txtRibbonGold' .. c, 'text', line) end)
+        pcall(function() UI.setAttribute('rbmd_txtRibbonGold' .. c, 'text', line) end)
+        pcall(function() UI.setValue('rb_txtRibbonGold' .. c, line) end)
+        pcall(function() UI.setValue('rbmd_txtRibbonGold' .. c, line) end)
     end
-    if who and g.gold then
-        line = tostring(g.gold[who] or 0) .. 'g · ' .. tostring((g.citySize and g.citySize[who]) or 0) .. 'd'
-    end
-    pcall(function() UI.setAttribute('rb_txtRibbonGold', 'text', line) end)
-    pcall(function() UI.setAttribute('rbmd_txtRibbonGold', 'text', line) end)
-    pcall(function() UI.setValue('rb_txtRibbonGold', line) end)
-    pcall(function() UI.setValue('rbmd_txtRibbonGold', line) end)
+end
+
+function HUD.syncTargetingHud()
+    if hudApply then pcall(hudApply) end
 end
 
 function HUD.refreshRibbonDrawer()
@@ -2250,7 +2331,7 @@ function HUD.refreshRibbonDrawer()
         local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
         botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
     end)
-    if botsOpen then h = h + 202 end
+    if botsOpen then h = h + 212 end
     if HUD.ribbonDrawerHeight ~= h then
         HUD.ribbonDrawerHeight = h
         pcall(function() UI.setAttribute('rb_ribbonDrawer', 'height', tostring(h)) end)
@@ -2449,13 +2530,13 @@ function buildUI()
       <Toggle id="togBot_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggle">Orange</Toggle>
       <Toggle id="togBot_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggle">Purple</Toggle>
     </HorizontalLayout>
-    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Default bot difficulty</Text>
+    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Default bot difficulty</Text>
     <HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">
       <Button id="btnBotDiffEasy" fontSize="10" textColor="#F5ECD7" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Easy bots: looser play, more mistakes.">Easy</Button>
       <Button id="btnBotDiffNormal" fontSize="10" textColor="#F5ECD7" colors="#1B5A32|#2E8A4A|#123D22|#1B5A32" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Normal bots: solid play with occasional slips.">Normal</Button>
       <Button id="btnBotDiffHard" fontSize="10" textColor="#F5ECD7" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Hard bots: stronger heuristics, still beatable.">Hard</Button>
     </HorizontalLayout>
-    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Per-bot difficulty (click to cycle)</Text>
+    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Per-bot difficulty (click to cycle)</Text>
     <HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">
       <Button id="btnBotDiff_Red" fontSize="8" textColor="#FF6666" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Red bot difficulty">R N</Button>
       <Button id="btnBotDiff_Green" fontSize="8" textColor="#66FF66" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Green bot difficulty">G N</Button>
@@ -2715,7 +2796,7 @@ function buildUI()
        pivot="0 0"
        offsetMin="70 10" offsetMax="310 54"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#2A1C12F5" active="false">
+       color="#2A1C12F5" active="true" visibility="HudHidden">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Setup Hub</Text>
@@ -2732,7 +2813,7 @@ function buildUI()
        pivot="0 0"
        offsetMin="70 62" offsetMax="310 106"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#2A1C12F5" active="false">
+       color="#2A1C12F5" active="true" visibility="HudHidden">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
           alignment="MiddleLeft" flexibleWidth="1">Unique Districts</Text>
@@ -2750,7 +2831,7 @@ function buildUI()
        pivot="0.5 0.5"
        offsetMin="-240 -300" offsetMax="240 300"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#0a0a1aF0" active="false">
+       color="#0a0a1aF0" active="true" visibility="HudHidden">
   <VerticalLayout spacing="6" padding="14 14 14 14" childAlignment="UpperCenter">
 
     <HorizontalLayout spacing="4" preferredHeight="32">
@@ -2799,7 +2880,7 @@ function buildUI()
        pivot="0.5 0.5"
        offsetMin="-210 40" offsetMax="210 190"
        allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
-       color="#0a0a1aF0" active="false">
+       color="#0a0a1aF0" active="true" visibility="HudHidden">
   <VerticalLayout spacing="8" padding="14 14 12 12" childAlignment="UpperCenter">
     <Text fontSize="15" fontStyle="Bold" color="#FFD700"
           alignment="MiddleCenter" preferredHeight="24">Choose this character?</Text>
@@ -3392,7 +3473,7 @@ local function resetGameToSetupState()
     pcall(function()
         UI.setAttribute('pnlTarget', 'active', 'false')
         UI.setAttribute('pnlTargetPlayer', 'active', 'false')
-        UI.setAttribute('pnlScoreboard', 'active', 'false')
+        HUD.setDragShown('pnlScoreboard', false)
         UI.setAttribute('pnlBotsGame', 'active', 'false')
     end)
     setPhaseUI('SETUP'); setRoundUI(); setTurnUI('—'); setCrownUI(); updateGoldUI()
@@ -4990,7 +5071,7 @@ end
 
 function selectionPopupHide()
     popup.guid, popup.color, popup.step = nil, nil, nil
-    pcall(function() UI.setAttribute(POPUP_ID, 'active', 'false') end)
+    pcall(function() HUD.setDragShown(POPUP_ID, false) end)
 end
 
 local function showPopup(color, guid, where)
@@ -5007,8 +5088,7 @@ local function showPopup(color, guid, where)
     pcall(function()
         UI.setValue('txtSelConfirm', label..' is '..whereTxt..'. Choose '..label..pickNum..'?')
         UI.setAttribute('btnSelConfirmYes', 'text', '✔  Yes, choose '..name)
-        UI.setAttribute(POPUP_ID, 'visibility', color)
-        UI.setAttribute(POPUP_ID, 'active', 'true')
+        HUD.setDragShown(POPUP_ID, true, color)
     end)
 end
 
@@ -7464,6 +7544,7 @@ function showRankPicker(prompt, mode)
     UI.setAttribute('pnlTarget', 'active', 'true')
     UI.setAttribute('pnlTargetPlayer', 'active', 'false')
     btn('btnAbility', false); btn('btnAbility2', false)
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
 
@@ -7525,6 +7606,7 @@ function hideTargetPanels()
     UI.setAttribute('pnlTargetPlayer', 'active', 'false')
     setTargetPlayerPanelLayout('compact', 4)
     G.targeting = nil
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
     scheduleAutoEndTurnCheck(G.currentColor, 0.1)
 end
 
@@ -7558,6 +7640,7 @@ function showPlayerPicker(prompt, mode, excludeSelf)
     UI.setAttribute('pnlTarget', 'active', 'false')
     UI.setAttribute('pnlTargetPlayer', 'active', 'true')
     btn('btnAbility', false); btn('btnAbility2', false)
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
 -- Show the player-picker panel repurposed as a district-type picker.
@@ -7588,6 +7671,7 @@ function showTypePicker(prompt, mode)
     UI.setAttribute('pnlTarget',       'active', 'false')
     UI.setAttribute('pnlTargetPlayer', 'active', 'true')
     btn('btnAbility', false); btn('btnAbility2', false)
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
 function onTargetCancel(player)
@@ -7721,6 +7805,7 @@ function showThievesDenPicker()
     UI.setAttribute('pnlTarget',       'active', 'false')
     UI.setAttribute('pnlTargetPlayer', 'active', 'true')
     btn('btnAbility', false); btn('btnAbility2', false)
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
 function confirmThievesDenBuild()
@@ -10931,7 +11016,7 @@ function endGame()
         UI.setValue('txtScoreWinner', '🏆  Winner: '..winner..'  —  '..highScore..' pts')
     end
     UI.setValue('txtScoreBody', table.concat(bodyLines, '\n'))
-    UI.setAttribute('pnlScoreboard', 'active', 'true')
+    HUD.setDragShown('pnlScoreboard', true)
 
     -- Disable turn system on game end; restore setup panel for next game
     if setupHubShow then setupHubShow(true) else btn('setupPanel',true) end
@@ -10952,7 +11037,7 @@ function endGame()
 end
 
 function onBtnCloseScore()
-    UI.setAttribute('pnlScoreboard', 'active', 'false')
+    HUD.setDragShown('pnlScoreboard', false)
 end
 
 function onBtnResetGame(player)
@@ -10971,7 +11056,7 @@ function onBtnReloadWorkshop(player)
         logTo(player and player.color or 'White', 'Only the host can reload the Workshop mod.')
         return
     end
-    UI.setAttribute('pnlScoreboard', 'active', 'false')
+    HUD.setDragShown('pnlScoreboard', false)
     local name = 'Citadels (Scripted setup)'
     local id   = '2186767639'
     local url  = 'https://steamcommunity.com/sharedfiles/filedetails/?id='..id
@@ -11008,11 +11093,11 @@ end
 function onBtnMinimizeSetup(player)
     HUD.setupMinimized = not HUD.setupMinimized
     if HUD.setupMinimized then
-        UI.setAttribute('setupPanel',  'active', 'false')
-        UI.setAttribute('pnlSetupTab', 'active', 'true')
+        HUD.setDragShown('setupPanel', false)
+        HUD.setDragShown('pnlSetupTab', true)
     else
-        UI.setAttribute('setupPanel',  'active', 'true')
-        UI.setAttribute('pnlSetupTab', 'active', 'false')
+        HUD.setDragShown('setupPanel', true)
+        HUD.setDragShown('pnlSetupTab', false)
         if setupHubApplyTab then setupHubApplyTab() end
     end
 end
@@ -11020,9 +11105,9 @@ end
 function onBtnMinimizeUq(player)
     HUD.setupTab = 'uniques'
     HUD.setupMinimized = false
-    UI.setAttribute('setupPanel',  'active', 'true')
-    UI.setAttribute('pnlSetupTab', 'active', 'false')
-    UI.setAttribute('pnlUqTab',    'active', 'false')
+    HUD.setDragShown('setupPanel', true)
+    HUD.setDragShown('pnlSetupTab', false)
+    HUD.setDragShown('pnlUqTab', false)
     if setupHubApplyTab then setupHubApplyTab() end
 end
 
@@ -12459,7 +12544,7 @@ function HUD.refreshBodyHeightForPrefix(prefix)
         end
     end
     if hudIsActive(HUD.xid(prefix, 'btnBotsToggle')) then
-        total = total + 26 + (hudIsActive(HUD.xid(prefix, 'pnlBotsGame')) and 199 or 0)
+        total = total + 26 + (hudIsActive(HUD.xid(prefix, 'pnlBotsGame')) and 209 or 0)
         rows = rows + 1
     end
     if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
@@ -12479,6 +12564,7 @@ function hudRefreshBodyHeight()
     if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
     if HUD.refreshRibbonDrawer then pcall(HUD.refreshRibbonDrawer) end
     if HUD.refreshRibbonCompact then pcall(HUD.refreshRibbonCompact) end
+    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
 -- Coalesce bursts of btn() calls into one measurement next frame. A slow
