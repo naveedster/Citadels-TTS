@@ -1621,6 +1621,42 @@ function HUD.mirrorIdList(id)
     return ids
 end
 
+function HUD.themeForPrefix(prefix)
+    if prefix == 'md_' or prefix == 'rbmd_' or prefix == 'plmd_' then return 'modern' end
+    return 'medieval'
+end
+
+function HUD.remapColors(prefix, value)
+    local dest = HUD.palette(HUD.themeForPrefix(prefix))
+    local key = HUD.COLOR_KEYS and HUD.COLOR_KEYS[value]
+    if key and dest[key] then return dest[key] end
+    -- Legacy timer-duration hexes: selected -> primary, idle -> muted.
+    if value == '#446644|#66AA66|#335533|#446644' then return dest.btnPrimary end
+    if value == '#444466|#6666AA|#333355|#444466' then return dest.btnMuted end
+    return value
+end
+
+function HUD.rebuildColorKeys()
+    HUD.COLOR_KEYS = {}
+    for _, theme in ipairs({ 'medieval', 'modern' }) do
+        local pal = HUD.palette(theme)
+        for key, hex in pairs(pal) do
+            if type(hex) == 'string' and hex:find('|', 1, true) then
+                HUD.COLOR_KEYS[hex] = key
+            end
+        end
+    end
+end
+
+function HUD.setThemedColors(id, palKey)
+    local prefixes = { '', 'md_', 'rb_', 'rbmd_', 'pl_', 'plmd_' }
+    for _, prefix in ipairs(prefixes) do
+        local pal = HUD.palette(HUD.themeForPrefix(prefix))
+        local hex = pal[palKey] or pal.btnMuted
+        pcall(function() HUD.rawSetAttribute(HUD.xid(prefix, id), 'colors', hex) end)
+    end
+end
+
 function HUD.mirrorAttribute(id, attr, value)
     if not HUD.MIRROR_ATTRS[attr] then return end
     local known = false
@@ -1630,7 +1666,12 @@ function HUD.mirrorAttribute(id, attr, value)
     if not known and id ~= 'txtTargetPrompt' then return end
     local ids = HUD.mirrorIdList(id)
     for i = 2, #ids do
-        pcall(function() HUD.rawSetAttribute(ids[i], attr, value) end)
+        local mirrored = value
+        if attr == 'colors' then
+            local prefix = ids[i]:match('^(md_|rbmd_|rb_|plmd_|pl_)') or ''
+            mirrored = HUD.remapColors(prefix, value)
+        end
+        pcall(function() HUD.rawSetAttribute(ids[i], attr, mirrored) end)
     end
 end
 
@@ -1651,6 +1692,7 @@ function HUD.installUiWrap()
     if HUD.uiWrapped or not UI then return end
     -- TTS MoonSharp UI is userdata: members cannot be assigned. Shadow the
     -- global with a proxy table and keep the real API on HUD.rawUI.
+    if HUD.rebuildColorKeys then HUD.rebuildColorKeys() end
     HUD.rawUI = UI
     HUD.rawSetXml = function(xml) return HUD.rawUI.setXml(xml) end
     HUD.rawSetAttribute = function(id, attr, value) return HUD.rawUI.setAttribute(id, attr, value) end
@@ -1881,7 +1923,7 @@ function HUD.buildPillXml(prefix, theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
         '<!-- Minimalist Pill + Contextual Dock (', theme, ') -->',
-        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="384 -68" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('pillPanel'), '" width="340" height="36" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="384 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<Panel id="', x('pillBar'), '" rectAlignment="UpperCenter" width="340" height="36" color="', pal.header, '" tooltip="Drag this pill to move it.">',
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
@@ -1929,8 +1971,8 @@ function HUD.buildPickerXml(prefix, theme)
         '</HorizontalLayout>',
         '<Text fontSize="10" fontStyle="Bold" color="', pal.accent, '" alignment="MiddleLeft" preferredHeight="16" flexibleHeight="0">Theme</Text>',
         '<HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">',
-        '<Button id="', x('btnUiThemeMedieval'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnGold, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeMedieval" tooltip="Medieval Thematic: dark oak, parchment, antique gold.">Medieval</Button>',
-        '<Button id="', x('btnUiThemeModern'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeModern" tooltip="Modern Dark: slate panels with crisp accents.">Modern Dark</Button>',
+        '<Button id="', x('btnUiThemeMedieval'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', (theme == 'medieval') and pal.btnGold or pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeMedieval" tooltip="Medieval Thematic: dark oak, parchment, antique gold.">Medieval</Button>',
+        '<Button id="', x('btnUiThemeModern'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', (theme == 'modern') and pal.btnPrimary or pal.btnMuted, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiThemeModern" tooltip="Modern Dark: slate panels with crisp accents.">Modern Dark</Button>',
         '</HorizontalLayout>',
         '<Button id="', x('btnUiPickerDone'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredHeight="30" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Close the picker and keep this layout.">Done</Button>',
         '</VerticalLayout></Panel>',
@@ -2055,6 +2097,10 @@ function hudApply()
     HUD.setVis('md_pnlUiPicker', HUD.colorsWhere(function(c)
         return HUD.pickerOpen[c] and HUD.prefOf(c).theme == 'modern'
     end))
+    if HUD.refreshBodyHeightForPrefix then
+        HUD.refreshBodyHeightForPrefix('')
+        HUD.refreshBodyHeightForPrefix('md_')
+    end
     if HUD.refreshPillDock then HUD.refreshPillDock() end
 end
 
@@ -2095,7 +2141,22 @@ function HUD.refreshPillDock()
             break
         end
     end
-    if expanded then h = h + 283 end
+    if expanded then
+        local goldH = 20
+        pcall(function()
+            goldH = tonumber(UI.getAttribute('txtGold', 'preferredHeight')) or 20
+        end)
+        local detailsH = goldH + 16 + 36 + 43 + 64 + 26 + 18
+        local botsOpen = false
+        pcall(function()
+            local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
+            botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
+        end)
+        if botsOpen then detailsH = detailsH + 96 end
+        pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
+        pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
+        h = h + detailsH + 3
+    end
     if h < 110 then h = 110 end
     if HUD.pillDockHeight ~= h then
         HUD.pillDockHeight = h
@@ -2104,8 +2165,21 @@ function HUD.refreshPillDock()
     end
 end
 
-function hudRefreshPickerButtons()
-    -- Highlight is cosmetic and global; per-player choice is applied by visibility.
+function hudRefreshPickerButtons(color)
+    if not color then return end
+    local p = HUD.prefOf(color)
+    local prefix = (p.theme == 'modern') and 'md_' or ''
+    local pal = HUD.palette(p.theme)
+    local function paint(id, on, onKey)
+        pcall(function()
+            UI.setAttribute(prefix .. id, 'colors', on and pal[onKey] or pal.btnMuted)
+        end)
+    end
+    paint('btnUiLayoutCard', p.layout == 'card', 'btnPrimary')
+    paint('btnUiLayoutRibbon', p.layout == 'ribbon', 'btnPrimary')
+    paint('btnUiLayoutPill', p.layout == 'pill', 'btnPrimary')
+    paint('btnUiThemeMedieval', p.theme == 'medieval', 'btnGold')
+    paint('btnUiThemeModern', p.theme == 'modern', 'btnPrimary')
 end
 
 function onBtnUiOpen(player)
@@ -2114,6 +2188,7 @@ function onBtnUiOpen(player)
     HUD.ensurePref(c)
     HUD.pickerOpen[c] = true
     hudApply()
+    hudRefreshPickerButtons(c)
 end
 
 function onBtnUiPickerClose(player)
@@ -2130,6 +2205,7 @@ function HUD.setPref(player, key, value)
     p[key] = value
     HUD.pickerOpen[c] = true
     hudApply()
+    hudRefreshPickerButtons(c)
 end
 
 function onBtnUiLayoutCard(player) HUD.setPref(player, 'layout', 'card') end
@@ -2226,6 +2302,7 @@ function buildUI()
        anchorMin="0 0.5" anchorMax="0 0.5"
        pivot="0 0.5"
        offsetXY="16 10"
+       allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
        color="#2A1C12F5">
 
   <VerticalLayout spacing="4" padding="10 10 10 10" childAlignment="UpperCenter" childForceExpandHeight="false">
@@ -2512,6 +2589,7 @@ function buildUI()
        anchorMin="0 0" anchorMax="0 0"
        pivot="0 0"
        offsetMin="70 10" offsetMax="310 54"
+       allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false"
        color="#2A1C12F5" active="false">
   <HorizontalLayout spacing="4" padding="8 6 8 6" childAlignment="MiddleLeft" childForceExpandHeight="false">
     <Text fontSize="13" fontStyle="Bold" color="#C8A45D"
@@ -10734,9 +10812,13 @@ function endGame()
     btn('btnDistrictMuseum', false); btn('btnDistrictArmory', false)
     btn('btnBotsToggle', false)
     UI.setAttribute('pnlBotsGame', 'active', 'false')
+    UI.setAttribute('pnlTarget', 'active', 'false')
+    UI.setAttribute('pnlTargetPlayer', 'active', 'false')
+    if clearTurnTimer then pcall(clearTurnTimer) end
     UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
     UI.setValue('btnStart','↺  Play Again')
     G.phase='SETUP'
+    if hudApply then pcall(hudApply) end
 end
 
 function onBtnCloseScore()
@@ -11351,6 +11433,7 @@ G.bots = G.bots or {}
 -- Debug mode toggle handler
 function onDebugToggle(player, value, id)
     G.debugMode = (value == 'True')
+    pcall(function() UI.setAttribute('togDebug', 'isOn', value) end)
     if G.debugMode then
         printToAll('⚠️  Debug logging ENABLED — scripting console will reveal secret game info. For testing only!', {1,0.5,0.3})
         log('[DEBUG] Debug mode enabled by '..player.color)
@@ -11376,7 +11459,9 @@ function refreshTurnTimerDurationButtons()
     local selected = G.turnTimerSeconds or 60
     local map = {[30]='btnTimer30',[60]='btnTimer60',[90]='btnTimer90',[120]='btnTimer120'}
     for secs, id in pairs(map) do
-        if secs == selected then
+        if HUD.setThemedColors then
+            HUD.setThemedColors(id, secs == selected and 'btnPrimary' or 'btnMuted')
+        elseif secs == selected then
             UI.setAttribute(id, 'colors', '#446644|#66AA66|#335533|#446644')
         else
             UI.setAttribute(id, 'colors', '#444466|#6666AA|#333355|#444466')
@@ -11553,10 +11638,7 @@ function hudRefreshHeader()
     end
     if who == '' then who = nil end
     local label
-    if g.turnTimerContext and (g.turnTimerRemaining or 0) > 0 then
-        -- Title bar is narrow: while a countdown runs show just "⏱ 45s · Red".
-        label = '⏱ ' .. formatTimerSeconds(g.turnTimerRemaining)
-    elseif g.phase == 'END' then
+    if g.phase == 'END' then
         label = 'GAME OVER'
     elseif g.phase == 'TURN' or g.phase == 'SELECTION' then
         label = g.phase
@@ -11596,28 +11678,35 @@ function hudIsActive(id)
     return tostring(hudAttr(id, 'active') or ''):lower() ~= 'false'
 end
 
-function hudRefreshBodyHeight()
-    HUD.pending = false
+function HUD.refreshBodyHeightForPrefix(prefix)
+    prefix = prefix or ''
     local total, rows = 0, 0
     for _, row in ipairs(HUD_BODY_ROWS) do
-        if hudIsActive(row[1]) then
-            total = total + (tonumber(hudAttr(row[1], 'preferredHeight')) or row[2])
+        local id = HUD.xid(prefix, row[1])
+        if hudIsActive(id) then
+            total = total + (tonumber(hudAttr(id, 'preferredHeight')) or row[2])
             rows = rows + 1
         end
     end
-    if hudIsActive('btnBotsToggle') then   -- hudSec3: button + optional bot panel
-        total = total + 26 + (hudIsActive('pnlBotsGame') and 93 or 0)
+    if hudIsActive(HUD.xid(prefix, 'btnBotsToggle')) then
+        total = total + 26 + (hudIsActive(HUD.xid(prefix, 'pnlBotsGame')) and 93 or 0)
         rows = rows + 1
     end
     if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
     total = math.max(HUD_BODY_MIN, total + HUD_BODY_PADDING)
-    if HUD.bodyHeight ~= total then
-        HUD.bodyHeight = total
-        pcall(function() UI.setAttribute('mainBody', 'height', tostring(total)) end)
-        pcall(function() UI.setAttribute('md_mainBody', 'height', tostring(total)) end)
-        if hudApply then pcall(hudApply) end
-        if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
+    HUD.bodyHeights = HUD.bodyHeights or {}
+    if HUD.bodyHeights[prefix] ~= total then
+        HUD.bodyHeights[prefix] = total
+        pcall(function() UI.setAttribute(HUD.xid(prefix, 'mainBody'), 'height', tostring(total)) end)
     end
+    return total
+end
+
+function hudRefreshBodyHeight()
+    HUD.pending = false
+    HUD.refreshBodyHeightForPrefix('')
+    HUD.refreshBodyHeightForPrefix('md_')
+    if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
 end
 
 -- Coalesce bursts of btn() calls into one measurement next frame. A slow
@@ -11642,6 +11731,7 @@ function onBtnHudFull(player)    hudSetFlag('compact',   player, false) end
 
 function onTurnTimerToggle(player, value, id)
     G.turnTimerEnabled = (value == 'True')
+    pcall(function() UI.setAttribute('togTurnTimer', 'isOn', value) end)
     if G.turnTimerEnabled then
         refreshTurnTimerDurationButtons()
         log('Turn timer ON ('..(G.turnTimerSeconds or 60)..'s) by '..player.color..'.')
@@ -11687,6 +11777,7 @@ end)()
 
 function onAutoEndToggle(player, value, id)
     G.autoEndTurn = (value == 'True')
+    pcall(function() UI.setAttribute('togAutoEnd', 'isOn', value) end)
     if G.autoEndTurn then
         log('Auto-end when no actions remain enabled by '..player.color..'.')
         scheduleAutoEndTurnCheck(G.currentColor, 0.1)
@@ -11733,8 +11824,9 @@ function onBotToggleGame(player, value, id)
         G.bots[color] = nil
         log('[BOT] '..color..' is now a human player.')
     end
-    -- Sync the setup panel toggle to match
+    -- Sync the setup panel toggle and every HUD copy of the in-game toggle
     pcall(function() UI.setAttribute('togBot_'..color, 'isOn', value) end)
+    pcall(function() UI.setAttribute('togBotG_'..color, 'isOn', value) end)
     if G.phase == 'SETUP' and G.setupMode == 'manual' then refreshManualValidation() end
 end
 

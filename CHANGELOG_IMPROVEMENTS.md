@@ -282,3 +282,9 @@
   and turn-action buttons. `onBtnStart` refuses clicks while `G.resetting` is true,
   and the reset finalizer skips SETUP UI restore if a new game already started.
   Pill default position is `384, -68`, to the right of the Setup Hub.
+- **Layout-switch follow-up:** Card body height is measured per `''` / `md_` prefix.
+  Toggle `isOn` is synced across all HUD copies. Pill details height follows gold
+  lines and Manage Bots. Game Over hides targeting and the countdown. Picker
+  buttons highlight the current layout/theme. Headers no longer duplicate the
+  timer. Pill offset is `384, -86`. Dynamic button colors stay theme-local.
+  Setup Hub and its minimized tab are draggable.
