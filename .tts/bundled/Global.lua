@@ -4979,6 +4979,53 @@ function onBtnReady(player)
         end
     end
 
+    -- Prefer the pool card that is in hand now. A rejected confirm used to leave
+    -- G.pendingChoice pointing at a card the player had already returned.
+    do
+        local lockInNow = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockInNow then
+            local handPool = {}
+            local handNow = Player[player.color] and Player[player.color].getHandObjects() or {}
+            for _, hobj in ipairs(handNow) do
+                pcall(function()
+                    if hobj.type == 'Deck' then
+                        local ok, contained = pcall(function() return hobj.getObjects() end)
+                        if ok and contained then
+                            for _, entry in ipairs(contained) do
+                                if contains(G.activeCharGuids, entry.guid) then
+                                    table.insert(handPool, entry.guid)
+                                end
+                            end
+                        end
+                    else
+                        local g = hobj.getGUID()
+                        if contains(G.activeCharGuids, g) then table.insert(handPool, g) end
+                    end
+                end)
+            end
+            if #handPool == 1 then
+                G.pendingChoice = handPool[1]
+            elseif #handPool == 0 and G.pendingChoice then
+                local stillHeldElsewhere = false
+                for _, other in ipairs(G.players or {}) do
+                    if other ~= player.color then
+                        local op = Player[other]
+                        if op then
+                            for _, h in ipairs(op.getHandObjects() or {}) do
+                                pcall(function()
+                                    if h.getGUID() == G.pendingChoice then stillHeldElsewhere = true end
+                                end)
+                            end
+                        end
+                    end
+                end
+                if stillHeldElsewhere or not contains(G.activeCharGuids, G.pendingChoice) then
+                    G.pendingChoice = nil
+                end
+            end
+        end
+    end
+
     if not G.pendingChoice then
         logTo(player.color, 'Select a character card first — click it on the table, or drag it into your hand, then click here.')
         return
@@ -5021,6 +5068,7 @@ function onBtnReady(player)
         local lockIn = (type(player) == 'table') and rawget(player, 'lockIn')
         if not lockIn then
             logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
+            G.pendingChoice = nil
             return
         end
         -- Popup Yes / timer lock-in named an explicit card: keep it, and let
@@ -5269,6 +5317,7 @@ function selectionPopupOnDrop(player_color, dropped_object)
         if G.selectionBusy or G.twoPlayerDiscardPending then return end
         if not contains(G.activeCharGuids or {}, guid) then return end
         local where = locateEligible(player_color, guid)
+        if G.pendingChoice == guid then G.pendingChoice = nil end
         if where then
             showPopup(player_color, guid, where)
         elseif popup.guid == guid then
