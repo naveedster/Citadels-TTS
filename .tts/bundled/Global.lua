@@ -531,6 +531,8 @@ local G = {
     robbedChar=nil,        -- GUID targeted by Thief
     thiefColor=nil,        -- color of the Thief player
     taxGold=0,             -- gold on Tax Collector's plate (carries over between rounds)
+    spawnedBankCoins={},   -- GUIDs of substitute Gold coins created when the bank ran short
+    bankOutOfCoinsNoted=false, -- one-time HUD note if no Gold template exists to clone
     taxInCast=false,       -- true when Tax Collector is in this game's cast
     taxCollectorColor=nil, -- color of Tax Collector player
     alchemistGold=0,       -- gold spent building this turn (for refund)
@@ -1235,15 +1237,121 @@ local function moveCrown(color)
     end
 end
 
+-- Find a Gold coin that can be cloned when the bank is short.
+-- Prefer a spendable 'Gold' object; fall back to a beautify token's mesh.
+function G.findGoldTemplate()
+    local fallback = nil
+    for _, o in ipairs(getAllObjects()) do
+        local picked = nil
+        pcall(function()
+            local name = o.getName()
+            local guid = o.getGUID()
+            if G.lockedCoins and guid and G.lockedCoins[guid] then return end
+            if name == 'Gold' then
+                picked = o
+            elseif name == 'Beautify Gold' and not fallback then
+                fallback = o
+            end
+        end)
+        if picked then return picked end
+    end
+    return fallback
+end
+
+function G.liveSpawnedBankCount()
+    G.spawnedBankCoins = G.spawnedBankCoins or {}
+    local live = {}
+    for _, guid in ipairs(G.spawnedBankCoins) do
+        if guid and guid ~= '' and getObjectFromGUID(guid) then
+            table.insert(live, guid)
+        end
+    end
+    G.spawnedBankCoins = live
+    return #live
+end
+
+-- Clone or respawn one unlocked 'Gold' coin at `pos`. Not a beautify-locked coin.
+function G.cloneGoldSubstitute(template, pos)
+    if not template or not pos then return nil end
+    local spawned = nil
+    pcall(function()
+        if template.clone then
+            spawned = template.clone({ position = { x=pos.x, y=pos.y, z=pos.z } })
+        end
+    end)
+    if not spawned and spawnObject then
+        pcall(function()
+            local custom = nil
+            pcall(function()
+                if template.getCustomObject then custom = template.getCustomObject() end
+            end)
+            local typ = 'Custom_Token'
+            pcall(function() typ = template.type or typ end)
+            spawned = spawnObject({
+                type = typ,
+                position = { pos.x, pos.y, pos.z },
+                rotation = { 0, 0, 0 },
+                scale = { 1, 1, 1 },
+            })
+            if spawned and custom and spawned.setCustomObject then
+                spawned.setCustomObject(custom)
+            end
+        end)
+    end
+    if not spawned then return nil end
+    pcall(function()
+        spawned.setName('Gold')
+        spawned.setDescription('')
+        if spawned.setLock then spawned.setLock(false) end
+        local guid = spawned.getGUID()
+        if guid and G.lockedCoins then G.lockedCoins[guid] = nil end
+    end)
+    return spawned
+end
+
+-- Create up to `need` substitute coins at the bowl and move them to `dest`.
+-- Caps live substitutes so a stuck payout cannot leak coins forever.
+function G.spawnBankSubstitutes(bp, dest, need, alreadyMoved)
+    local made = 0
+    local template = G.findGoldTemplate()
+    if not template then return 0 end
+    local cap = 40
+    alreadyMoved = alreadyMoved or 0
+    while made < need do
+        if G.liveSpawnedBankCount() >= cap then break end
+        local spawnPos = {
+            x = bp.x + (math.random()-0.5)*1.2,
+            y = (bp.y or 1) + 0.8,
+            z = bp.z + (math.random()-0.5)*1.2,
+        }
+        local coin = G.cloneGoldSubstitute(template, spawnPos)
+        if not coin then break end
+        local guid = nil
+        pcall(function() guid = coin.getGUID() end)
+        G.spawnedBankCoins = G.spawnedBankCoins or {}
+        if guid and guid ~= '' then table.insert(G.spawnedBankCoins, guid) end
+        liftThenPlace(coin, {
+            x = dest.x + (math.random()-0.5)*1.2,
+            y = dest.y,
+            z = dest.z + (math.random()-0.5)*1.2,
+        }, (alreadyMoved + made) * 0.08)
+        made = made + 1
+    end
+    return made
+end
+
 -- Collect up to `amount` Gold coins from the bowl area and liftThenPlace them
--- to `dest`. Returns the number actually moved (may be less if supply is short).
+-- to `dest`. If the bank is short, clone substitute Gold (rulebook p. 6).
+-- Returns the number actually moved.
 local function takeFromBowl(dest, amount)
+    amount = amount or 0
     local bp   = bowlPos()
     local moved = 0
     for _,o in ipairs(getAllObjects()) do
         if moved >= amount then break end
         pcall(function()
             if o.getName() == 'Gold' then
+                if G.lockedCoins and G.lockedCoins[o.getGUID()] then return end
                 local p = o.getPosition()
                 if math.sqrt((p.x-bp.x)^2+(p.z-bp.z)^2) <= BOWL_RADIUS then
                     liftThenPlace(o, {
@@ -1257,10 +1365,18 @@ local function takeFromBowl(dest, amount)
         end)
     end
     if moved < amount then
-        log('WARNING: returnToBowl only moved '..moved..'/'..amount..' coins (some may be locked beautify tokens).')
+        moved = moved + G.spawnBankSubstitutes(bp, dest, amount - moved, moved)
+    end
+    if moved < amount then
+        log('WARNING: takeFromBowl only moved '..moved..'/'..amount..' coins (bank short and no substitute coin could be created).')
+        if not G.bankOutOfCoinsNoted then
+            G.bankOutOfCoinsNoted = true
+            printToAll('Bank is out of coins, gold is tracked on the HUD.', {1,0.85,0.3})
+        end
     end
     return moved
 end
+function G.takeFromBowl(dest, amount) return takeFromBowl(dest, amount) end
 
 -- Collect up to `amount` Gold coins from near `src` and return them to the bowl.
 local function returnToBowl(src, amount)
@@ -3477,6 +3593,7 @@ local function resetGameToSetupState()
     G.turnAdvancePending=false; G.roundEnding=false
     G.uniqueBuilt={}; G.cityCosts={}; G.museumCards={}
     G.beautified={}; G.beautifyCoins={}; G.beautifyCoinMeta={}; G.lockedCoins={}; G.taxGold=0
+    G.bankOutOfCoinsNoted=false
     G.manualSelection={nil,nil,nil,nil,nil,nil,nil,nil,nil}
     G.currentColor=nil; G.currentChar=nil; G.crownIndex=1
     G.selectionOrder={}; G.turnOrder={}; G.activeCharGuids={}
@@ -3937,6 +4054,7 @@ function startGame()
     G.chosenBy={}; G.gameOver=false; G.completedFirst=nil; G.roundNumber=0
     G.uniqueBuilt={}; G.cityCosts={}; G.museumCards={}
     G.beautified={}; G.beautifyCoins={}; G.beautifyCoinMeta={}; G.lockedCoins={}; G.taxGold=0
+    G.bankOutOfCoinsNoted=false
 
     -- Sort seated players into clockwise table order so selection and turn order
     -- always go clockwise regardless of TTS seat-number assignment.
