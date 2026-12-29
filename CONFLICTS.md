@@ -132,3 +132,8 @@ Conflicted with Magistrate, Rank 8, Monument, and Witch/Trader state already on 
 ## Suggested real merge order
 
 The conflict-heavy order is the one used here: land scoring (#10) and uniques (#11) before Magistrate (#12), then Rank 8 (#13), then the remaining audit (#14). Selection (#8/#9) and lint (#15) stayed clean on this base.
+
+After that order, also take the later heads that landed while this integration was in progress:
+
+- #9 `8f5b7c103a32bcf0d402f487f93dcbe863135538` — already included; 2-player Rank 9 skip and the not-recommended override.
+- #14 `3d025aa8fa949232e04fa05c18a3caf3e0b7ac7c` — empty-bank substitute Gold, capped at 40 live clones. Merged cleanly on top of this integration.

@@ -1,7 +1,9 @@
 # Fuzz findings
 
 Integration branch: `cursor/integration-test-all-prs`.
-Harness: `lua5.2 tools/fuzz.lua 5000 1` plus directed adversarial/edge specs.
+Harness: `tools/fuzz.lua` + `tools/fuzz_world.lua`.
+
+This is a test-only integration. Do not merge it to `main`.
 
 ## Real rules / state bugs
 
@@ -50,13 +52,75 @@ These produced false failures until the stub matched Tabletop Simulator:
 - `pairs(STANDARD_COUNTS)` plus unsorted `pairs()` made seeds fail to reproduce across processes. The stub now builds the district deck in a fixed order and installs sorted `pairs`.
 - Empty-bank substitutes need `clone` / `spawnObject`. Physical gold is now `160 + live substitutes`, with a hard cap of 40 live substitutes.
 
-## Checks that stayed green after the integration fixes
+### Deck membership survived `setPosition`
+
+An earlier shard pass, before the detach fix, failed two seeds:
+
+- `1424` — `duplicate_card: Market guid a000c2 in deck and table`
+- `2692` — `duplicate_card: Gold Mine guid a000dd in deck and hand`
+
+`getObjectFromGUID` still returns a card that the stub left inside a deck. Game code can then `setPosition` that card into a city or hand. The stub cleared `inDeck` but left the GUID in the deck contents, so the card-count invariant saw the same card twice. `takeObject` also removed the top card when a requested GUID was missing.
+
+- **Fix:** `setPosition` now strips the card from deck/bag contents, and `takeObject` returns nil when the GUID is absent.
+- **Classification:** harness issue. Both seeds passed on the fixed stub, and the later 2200-game checkpoint included those seeds with 0 failures.
+
+## Checks that stayed green
 
 - `python3 tools/lint.py` (copies identical, locals 194/200, XML ids unique, handlers resolve, no scroll views)
 - `lua5.2 tools/rules_checks.lua` (including empty-bank substitute checks from #14)
 - existing witch / scoring / unique / rank8 / bot harness scripts
-- smoke fuzz: 17 directed specs + 8 random games + empty-bank / 2p Rank 9 probes, 0 failures
+- directed fuzz: 17 adversarial/edge specs, 0 failures; probes 5/0 (finished-game gold check plus empty-bank clone, substitute count, conservation, and the 40-coin cap)
 
-## 5000-game run
+## Fuzz totals at stop
 
-Pending at the time this file was first written. Final stats will be filled in after `lua5.2 tools/fuzz.lua 5000 1`.
+The planned 5000 random games were split into four shards after the single-process run slowed down. Shards were stopped on request after about 2.5 hours. Progress is printed every 25 games, so the numbers below are the last confirmed checkpoints. Each shard may have finished up to 24 more games after that checkpoint and before it was stopped; those extra games are not counted.
+
+| Shard | Start seed | Last checkpoint | Confirmed seeds | Failures |
+|---|---:|---:|---|---:|
+| 1 | 1 | 550/1250 | 1–550 | 0 |
+| 2 | 1251 | 550/1250 | 1251–1800 | 0 |
+| 3 | 2501 | 550/1250 | 2501–3050 | 0 |
+| 4 | 3751 | 550/1250 | 3751–4300 | 0 |
+
+- Confirmed random games: **2200**
+- Directed specs: **17**, failures **0**
+- Probes: **5 pass / 0 fail**
+- Failures by type on the fixed stub: **none**
+- Confirmed coverage: seeds 1–550, 1251–1800, 2501–3050, 3751–4300
+
+Not yet confirmed: 551–1250, 1801–2500, 3051–3750, 4301–5000.
+
+## Why the run slowed
+
+Early in the sharded run each process completed about 15 games/min. Later checkpoints were closer to 2 games/min per shard, about 8 games/min across four shards, and the user-facing aggregate had been about 2.5 games/min during the slowest stretch.
+
+Known contributors:
+
+- Four Lua processes shared a 4-CPU VM, each using about 80% CPU.
+- Every `Wait` callback recounts physical gold, district cards, and held characters.
+- The deck-detach fix scans deck and bag contents on `setPosition` when `inDeck` / `inBag` are unset. Gold coins move often, so that scan added harness cost after the stub fix.
+- Later seeds include longer 6–8 player and Rank 9 games, which take more callbacks than the early 2-player games.
+
+Lua RSS stayed around 20 MB, so this was not an out-of-memory stall.
+
+## How to resume the remaining seeds
+
+From the repo root, after the detach fix in `tools/fuzz_world.lua`:
+
+```bash
+# Directed specs and empty-bank / 2p probes. Already passed; optional.
+lua5.2 tools/fuzz.lua 0 1
+
+# Remaining random seeds. Start at the seed after each confirmed checkpoint.
+# Replaying a few already-passed seeds is safe: the harness is seeded.
+FUZZ_SKIP_DIRECTED=1 lua5.2 tools/fuzz.lua 700 551
+FUZZ_SKIP_DIRECTED=1 lua5.2 tools/fuzz.lua 700 1801
+FUZZ_SKIP_DIRECTED=1 lua5.2 tools/fuzz.lua 700 3051
+FUZZ_SKIP_DIRECTED=1 lua5.2 tools/fuzz.lua 700 4301
+```
+
+Those four commands cover seeds 551–1250, 1801–2500, 3051–3750, and 4301–5000. Run them one at a time if the machine is slow, or in parallel on separate cores. A full single-process rerun is:
+
+```bash
+lua5.2 tools/fuzz.lua 5000 1
+```

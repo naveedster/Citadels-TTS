@@ -104,11 +104,38 @@ local function makeObject(spec)
         end
         card.heldBy = nil
     end
+    local function detachFromContainers(card)
+        -- A moved card is a world object again. Drop any stale deck/bag membership
+        -- so the same GUID cannot sit in a container and on the table/hand.
+        local function strip(containerGuid)
+            local container = containerGuid and byGuid[containerGuid]
+            if not container or not container.contents then return end
+            for i = #container.contents, 1, -1 do
+                if container.contents[i].guid == card.guid then
+                    table.remove(container.contents, i)
+                end
+            end
+        end
+        strip(card.inDeck)
+        strip(card.inBag)
+        if not card.inDeck and not card.inBag then
+            for _, container in ipairs(objects) do
+                if (container.type == 'Deck' or container.type == 'DeckCustom' or container.type == 'Bag') and container.contents then
+                    for i = #container.contents, 1, -1 do
+                        if container.contents[i].guid == card.guid then
+                            table.remove(container.contents, i)
+                        end
+                    end
+                end
+            end
+        end
+        card.inDeck = nil
+        card.inBag = nil
+    end
     function o.setPosition(p)
         o.pos = copyPos(p)
         dropFromHand(o)
-        o.inDeck = nil
-        o.inBag = nil
+        detachFromContainers(o)
         if o.type ~= 'Card' then return end
         -- Simulate TTS physics merge when a district card lands on/under the deck.
         if DISTRICT_NAMES[o.name] then
@@ -178,9 +205,11 @@ local function makeObject(spec)
         if not o.contents or #o.contents == 0 then return nil end
         local idx = #o.contents
         if params.guid then
+            idx = nil
             for i, c in ipairs(o.contents) do
                 if c.guid == params.guid then idx = i; break end
             end
+            if not idx then return nil end
         end
         local rec = table.remove(o.contents, idx)
         local card = byGuid[rec.guid]
