@@ -491,6 +491,7 @@ local G = {
     turnTimerToken = 0,            -- bumped to cancel in-flight Wait ticks
     turnTimerContext = nil,        -- 'TURN' | 'SELECTION' | nil
     resetting = false,             -- suppress callbacks while the table is being reset
+    starting = false,              -- synchronous Start Game lock; phase stays SETUP until a later Wait
 
     -- Setup choices
     -- mode: 'scenario' | 'random' | 'manual'
@@ -3690,6 +3691,7 @@ local function resetGameToSetupState()
     pcall(function() Wait.stopAll() end)
     pcall(function() MusicPlayer.stop() end)
     if clearTurnTimer then pcall(clearTurnTimer) end
+    G.starting = false
     G.phase='SETUP'; G.roundNumber=0; G.gameOver=false
     G.players={}; G.gold={}; G.citySize={}; G.cityScore={}; G.cityTypes={}
     G.buildTypes={}; G.chosenBy={}; G.chosenBy2={}
@@ -4026,7 +4028,9 @@ end
 
 function onBtnStart(player)
     if G.resetting then logTo(player.color, 'Table is still resetting — please wait a moment.'); return end
-    if G.phase~='SETUP' then logTo(player.color,'Game already running!'); return end
+    -- startGame() leaves G.phase == 'SETUP' until a later Wait, so phase alone
+    -- cannot stop a second click. Lock synchronously before any deal is scheduled.
+    if G.starting or G.phase~='SETUP' then logTo(player.color,'Game already running!'); return end
     if not player.host  then logTo(player.color,'Only the host can start.'); return end
 
     -- Validate manual mode before starting
@@ -4039,6 +4043,8 @@ function onBtnStart(player)
         end
     end
 
+    G.starting = true
+    btn('btnStart', false)
     startGame()
 end
 
@@ -4177,7 +4183,12 @@ function startGame()
     restoreDistrictCardsToHomeDecks()
 
     G.playerCount=#seated
-    if G.playerCount<2 then log('Need at least 2 players!'); return end
+    if G.playerCount<2 then
+        G.starting = false
+        btn('btnStart', true)
+        log('Need at least 2 players!')
+        return
+    end
 
     G.players={}; G.gold={}; G.citySize={}; G.cityScore={}; G.cityTypes={}
     G.chosenBy={}; G.gameOver=false; G.completedFirst=nil; G.roundNumber=0
@@ -5189,7 +5200,11 @@ function onBtnReady(player)
                       or (G.playerCount==7 and G.selectionStep==7)
                       or (G.playerCount==8 and G.selectionStep==8)
     if #charCardsInHand > (isSecondPick and 2 or 1) then
-        if not player.lockIn then
+        -- TTS click handlers receive Player userdata. Custom fields such as
+        -- lockIn exist only on the plain table passed by confirmThroughReady.
+        -- rawget avoids a metamethod error if a table stub rejects unknown fields.
+        local lockIn = (type(player) == 'table') and rawget(player, 'lockIn')
+        if not lockIn then
             logTo(player.color, 'You have '..#charCardsInHand..' character cards in your hand — return extras to the table first, then click confirm.')
             return
         end
@@ -10405,6 +10420,11 @@ function onBtnAbility(player)
         local bribeMsg = half > 0 and (half..'g') or '0g (1 gold rounds to 0)'
         logTo(player.color,'BLACKMAIL: Bribed with '..bribeMsg..'. Threat marker removed — your identity is safe.')
         logTo(G.blackmailerColor,'BLACKMAIL: '..player.color..' bribed ('..half..'g). Marker removed face-down.')
+        if (G.buildLimit or 1) == 0 then
+            setStatus(player.color..': blackmail paid. Use ability,\nthen End Turn.')
+        else
+            setStatus(player.color..': blackmail paid. Use ability,\nbuild, then End Turn.')
+        end
         scheduleAutoEndTurnCheck(player.color, 0.2)
         return
     end
@@ -10863,6 +10883,7 @@ function onBtnAbility2(player)
         -- If fake: nothing happens.
         printToAll('🃏  '..player.color..' refuses to pay the Blackmailer!',{1,0.6,0.3})
         logTo(player.color,'BLACKMAIL: You refused. The Blackmailer may reveal your marker; Flowered Lace takes all your gold.')
+        setStatus(player.color..' refused blackmail.\nWaiting for the Blackmailer, then use ability and build.')
         G.blackmailRefusalPending = { color=player.color, charGuid=G.currentChar }
         local tcColor = G.blackmailerColor
         if tcColor and isBot(tcColor) then
@@ -12076,6 +12097,7 @@ function endGame()
     if clearTurnTimer then pcall(clearTurnTimer) end
     UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
     UI.setValue('btnStart','↺  Play Again')
+    G.starting = false
     G.phase='SETUP'
     if hudApply then pcall(hudApply) end
 end

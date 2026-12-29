@@ -3,6 +3,33 @@
 Integration branch: `cursor/integration-test-all-prs`.
 Harness: `tools/fuzz.lua` + `tools/fuzz_world.lua`.
 
+## Live TTS break-test fixes
+
+Checked against `main` and PRs #6–#15. All three bugs below are already on `main`.
+
+### Start Game spam dealt twice
+
+- **Source:** pre-existing on `main`. The Start button is setup UI, so the same fix is on PR #6 `cursor/hud-setup-hub-ui-picker-8a44`.
+- **Cause:** `onBtnStart` only checked `G.phase ~= 'SETUP'`, and `startGame()` leaves the phase on `SETUP` until a later `Wait`. Extra clicks each called `startGame()`.
+- **Fix:** set `G.starting` and disable Start before `startGame()`. Clear the lock on Reset Table, on a failed start, and when the game returns to setup. The existing `G.resetting` guard still runs first.
+- **Check:** `lua5.2 tools/live_break_checks.lua` clicks Start five times and expects one deal.
+
+### Ready crashed on Player userdata
+
+- **Source:** pre-existing on `main` (landed with merged PR #3, `c5dcbb0`). Closest open rules branch is PR #9 `cursor/rules-selection-discard-1e47`.
+- **Cause:** `onBtnReady` read `player.lockIn`. A TTS click passes Player userdata, which throws on that custom field. `confirmThroughReady` passes a plain table, so bots and popups did not hit it.
+- **Fix:** read `lockIn` only when `type(player) == 'table'`, via `rawget`, so a userdata-like table stub cannot throw. The only custom Player field in this file was `lockIn`.
+- **Check:** the same harness calls `onBtnReady` with a userdata stub that errors on unknown fields.
+
+### Blackmail status stayed on Pay or Refuse
+
+- **Source:** pre-existing on `main`. Status text is UI, so the same fix is on PR #6.
+- **Fix:** after Pay or Refuse, `txtStatus` now says the threat is resolved.
+
+### Wishing Well scoring
+
+Official 2016 card text is +1 for each unique district in the city, including the Wishing Well. The current score already counts the Well itself. That scoring is unchanged. An older audit row that said the Well must exclude itself was wrong.
+
 This is a test-only integration. Do not merge it to `main`.
 
 ## Real rules / state bugs
