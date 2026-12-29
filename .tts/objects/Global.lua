@@ -21,6 +21,7 @@
 --   * Selection confirm popup (pnlSelConfirm): dropping a pool character card into your hand / onto your
 --     area asks "Choose X?" right there; Yes = btnReady flow. Selection timer locks in a placed card first.
 --   * Setup Hub + per-player HUD layouts/themes (Floating Card / Ribbon / Pill)
+--   * Bot difficulty Easy/Normal/Hard, scored decisions, softmax sampling, no-cheat public info
 --   * Selection lock-in returns unchosen pool cards: popup Yes / timer lock-in keep the named card and send any
 --     other pool card still in that hand / area back to the table (selectionReturnUnchosenCards). Cards inside a
 --     hand zone are teleported out over the owner's area before gliding — setPositionSmooth alone is recaptured
@@ -481,6 +482,9 @@ local G = {
     roundNumber=0, gameOver=false, completedFirst=nil,
     debugMode = false,             -- enable via setup toggle; writes to console (visible to all!)
     autoEndTurn = false,           -- auto-end human turns when no legal actions remain
+    botDefaultDifficulty = 'normal', -- easy | normal | hard; used when a bot has no override
+    botDifficulty = {},            -- [color] = 'easy'|'normal'|'hard' per-bot override
+    botFlavorChat = false,         -- rare in-theme bot chat lines; off by default
     turnTimerEnabled = false,      -- countdown on human selection / turns; auto-acts when it hits 0
     turnTimerSeconds = 60,         -- duration per action window (30/60/90/120)
     turnTimerRemaining = 0,        -- seconds left on the active countdown
@@ -1558,6 +1562,9 @@ HUD.MIRROR_IDS = {
     'btnPick5','btnPick6','btnPick7','btnPick8',
     'togBotG_Red','togBotG_Green','togBotG_Blue','togBotG_White',
     'togBotG_Pink','togBotG_Yellow','togBotG_Orange','togBotG_Purple',
+    'btnBotDiffG_Red','btnBotDiffG_Green','btnBotDiffG_Blue','btnBotDiffG_White',
+    'btnBotDiffG_Pink','btnBotDiffG_Yellow','btnBotDiffG_Orange','btnBotDiffG_Purple',
+    'btnBotDiffEasyG','btnBotDiffNormalG','btnBotDiffHardG','togBotFlavorG',
     'hudSec1','hudSec2','hudSec3','hudRowRoundCrown',
 }
 HUD.MIRROR_ATTRS = {
@@ -1803,7 +1810,7 @@ function HUD.xmlTools(prefix, pal)
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec3'), '" spacing="3" flexibleHeight="0" childForceExpandHeight="false">',
         '<Button id="', x('btnBotsToggle'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>',
-        '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="90" flexibleHeight="0">',
+        '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="196" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text fontSize="9" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Toggle computer players:</Text>',
         '<HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">',
@@ -1817,7 +1824,28 @@ function HUD.xmlTools(prefix, pal)
         '<Toggle id="', x('togBotG_Yellow'), '" fontSize="9" color="#FFEE44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Yellow</Toggle>',
         '<Toggle id="', x('togBotG_Orange'), '" fontSize="9" color="#FFAA44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Orange</Toggle>',
         '<Toggle id="', x('togBotG_Purple'), '" fontSize="9" color="#CC88FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggleGame">Purple</Toggle>',
-        '</HorizontalLayout></VerticalLayout></Panel></VerticalLayout>',
+        '</HorizontalLayout>',
+        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Default difficulty</Text>',
+        '<HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">',
+        '<Button id="', x('btnBotDiffEasyG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Easy bots: looser play, more mistakes.">Easy</Button>',
+        '<Button id="', x('btnBotDiffNormalG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Normal bots: solid play with occasional slips.">Normal</Button>',
+        '<Button id="', x('btnBotDiffHardG'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Hard bots: stronger heuristics, still beatable.">Hard</Button>',
+        '</HorizontalLayout>',
+        '<Text fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Per-bot difficulty (click to cycle)</Text>',
+        '<HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">',
+        '<Button id="', x('btnBotDiffG_Red'), '" fontSize="8" textColor="#FF6666" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Red bot difficulty">R N</Button>',
+        '<Button id="', x('btnBotDiffG_Green'), '" fontSize="8" textColor="#66FF66" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Green bot difficulty">G N</Button>',
+        '<Button id="', x('btnBotDiffG_Blue'), '" fontSize="8" textColor="#6699FF" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Blue bot difficulty">B N</Button>',
+        '<Button id="', x('btnBotDiffG_White'), '" fontSize="8" textColor="white" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle White bot difficulty">W N</Button>',
+        '</HorizontalLayout>',
+        '<HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">',
+        '<Button id="', x('btnBotDiffG_Pink'), '" fontSize="8" textColor="#FF88CC" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Pink bot difficulty">P N</Button>',
+        '<Button id="', x('btnBotDiffG_Yellow'), '" fontSize="8" textColor="#FFEE44" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Yellow bot difficulty">Y N</Button>',
+        '<Button id="', x('btnBotDiffG_Orange'), '" fontSize="8" textColor="#FFAA44" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Orange bot difficulty">O N</Button>',
+        '<Button id="', x('btnBotDiffG_Purple'), '" fontSize="8" textColor="#CC88FF" colors="', pal.btnMuted, '" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycleGame" tooltip="Cycle Purple bot difficulty">U N</Button>',
+        '</HorizontalLayout>',
+        '<Toggle id="', x('togBotFlavorG'), '" fontSize="9" color="', pal.muted, '" preferredHeight="18" flexibleHeight="0" onValueChanged="onBotFlavorToggle" tooltip="Rare short in-theme bot chat lines. Off by default.">Bot flavor chat</Toggle>',
+        '</VerticalLayout></Panel></VerticalLayout>',
     })
 end
 
@@ -2158,7 +2186,7 @@ function HUD.refreshPillDock()
             local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
             botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
         end)
-        if botsOpen then detailsH = detailsH + 96 end
+        if botsOpen then detailsH = detailsH + 202 end
         pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         h = h + detailsH + 3
@@ -2222,7 +2250,7 @@ function HUD.refreshRibbonDrawer()
         local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
         botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
     end)
-    if botsOpen then h = h + 96 end
+    if botsOpen then h = h + 202 end
     if HUD.ribbonDrawerHeight ~= h then
         HUD.ribbonDrawerHeight = h
         pcall(function() UI.setAttribute('rb_ribbonDrawer', 'height', tostring(h)) end)
@@ -2375,7 +2403,7 @@ function buildUI()
 
 <!-- SETUP HUB: Characters + Unique Districts in one left-side panel -->
 <Panel id="setupPanel"
-       width="360" height="790"
+       width="360" height="868"
        anchorMin="0 0.5" anchorMax="0 0.5"
        pivot="0 0.5"
        offsetXY="16 10"
@@ -2404,7 +2432,7 @@ function buildUI()
               tooltip="Unique district presets and custom toggles.">Unique Districts</Button>
     </HorizontalLayout>
 
-    <Panel id="paneCharacters" color="#00000000" preferredHeight="630" flexibleHeight="0">
+    <Panel id="paneCharacters" color="#00000000" preferredHeight="708" flexibleHeight="0">
     <VerticalLayout spacing="4" padding="0 0 0 0" childAlignment="UpperCenter" childForceExpandHeight="false">
 
     <Text fontSize="10" fontStyle="Bold" color="#E8C97A"
@@ -2421,6 +2449,26 @@ function buildUI()
       <Toggle id="togBot_Orange" fontSize="9" color="#FFAA44" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggle">Orange</Toggle>
       <Toggle id="togBot_Purple" fontSize="9" color="#CC88FF" preferredHeight="22" flexibleHeight="0" onValueChanged="onBotToggle">Purple</Toggle>
     </HorizontalLayout>
+    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Default bot difficulty</Text>
+    <HorizontalLayout spacing="3" preferredHeight="22" flexibleHeight="0">
+      <Button id="btnBotDiffEasy" fontSize="10" textColor="#F5ECD7" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Easy bots: looser play, more mistakes.">Easy</Button>
+      <Button id="btnBotDiffNormal" fontSize="10" textColor="#F5ECD7" colors="#1B5A32|#2E8A4A|#123D22|#1B5A32" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Normal bots: solid play with occasional slips.">Normal</Button>
+      <Button id="btnBotDiffHard" fontSize="10" textColor="#F5ECD7" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="22" flexibleHeight="0" onClick="onBotDiffDefault" tooltip="Hard bots: stronger heuristics, still beatable.">Hard</Button>
+    </HorizontalLayout>
+    <Text fontSize="9" color="#C8B48A" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">Per-bot difficulty (click to cycle)</Text>
+    <HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">
+      <Button id="btnBotDiff_Red" fontSize="8" textColor="#FF6666" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Red bot difficulty">R N</Button>
+      <Button id="btnBotDiff_Green" fontSize="8" textColor="#66FF66" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Green bot difficulty">G N</Button>
+      <Button id="btnBotDiff_Blue" fontSize="8" textColor="#6699FF" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Blue bot difficulty">B N</Button>
+      <Button id="btnBotDiff_White" fontSize="8" textColor="white" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle White bot difficulty">W N</Button>
+    </HorizontalLayout>
+    <HorizontalLayout spacing="3" preferredHeight="20" flexibleHeight="0">
+      <Button id="btnBotDiff_Pink" fontSize="8" textColor="#FF88CC" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Pink bot difficulty">P N</Button>
+      <Button id="btnBotDiff_Yellow" fontSize="8" textColor="#FFEE44" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Yellow bot difficulty">Y N</Button>
+      <Button id="btnBotDiff_Orange" fontSize="8" textColor="#FFAA44" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Orange bot difficulty">O N</Button>
+      <Button id="btnBotDiff_Purple" fontSize="8" textColor="#CC88FF" colors="#3A2A1C|#5A4330|#24180F|#3A2A1C" preferredHeight="20" flexibleHeight="0" onClick="onBotDiffCycle" tooltip="Cycle Purple bot difficulty">U N</Button>
+    </HorizontalLayout>
+    <Toggle id="togBotFlavor" fontSize="9" color="#C8B48A" preferredHeight="18" flexibleHeight="0" onValueChanged="onBotFlavorToggle" tooltip="Rare short in-theme bot chat lines. Off by default.">Bot flavor chat</Toggle>
 
     <HorizontalLayout spacing="4" preferredHeight="32" flexibleHeight="0">
       <Button id="btnModeScenario" fontSize="11" textColor="#F5ECD7"
@@ -4505,8 +4553,9 @@ function advanceSelection()
         clearTurnTimer()
         Wait.time(function()
             G.selectionBusy = true
-            botDoSelection(color)
-        end, extractDelay + 1.8)
+            local think = (BOT and BOT.thinkDelay and BOT.thinkDelay(color, 0.9)) or 0.8
+            Wait.time(function() botDoSelection(color) end, think)
+        end, extractDelay + 1.0)
     else
         Wait.time(function()
             if G.phase == 'SELECTION' and G.selectionOrder and G.selectionOrder[G.selectionStep] == color then
@@ -6786,7 +6835,8 @@ function advanceTurn()
 
     -- Bot: auto-play after a short visual delay
     if botTurn then
-        Wait.time(function() botDoTurn(e.color) end, 2.0)
+        local delay = (BOT and BOT.thinkDelay and BOT.thinkDelay(e.color, 0.5)) or 1.2
+        Wait.time(function() botDoTurn(e.color) end, delay)
     else
         startTurnTimer('TURN', e.color)
     end
@@ -11496,12 +11546,652 @@ function onObjectPickUp(player_color, picked_up_object)
     end
 end
 
+
+-- ============================================================
+--  BOT BRAIN  (global BOT table — no new main-chunk locals)
+--
+--  NO-CHEAT RULE (all difficulties):
+--  A bot may only use information a human in that seat would have:
+--    * its own hand
+--    * public cities, gold counts, and hand sizes
+--    * face-up character discards
+--    * characters it personally saw in the draft pool
+--    * what has been revealed this round (called characters, kills, etc.)
+--  A bot must NEVER read:
+--    * other players' hands (except when a character ability legally
+--      reveals that hand: Wizard peek, Seer take, Spy, Emperor taking a card)
+--    * face-down character discards
+--    * other players' unrevealed character picks (G.chosenBy / chosenBy2)
+--  Targeting therefore scores RANKS from public board state, not owners.
+-- ============================================================
+BOT = BOT or {}
+BOT.COLORS = BOT.COLORS or {'Red','Green','Blue','White','Pink','Yellow','Orange','Purple'}
+BOT.LETTER = BOT.LETTER or {
+    Red='R', Green='G', Blue='B', White='W', Pink='P', Yellow='Y', Orange='O', Purple='U',
+}
+BOT.PROFILES = {
+    easy = {
+        temp=1.85, blunder=0.25, forgetAbility=0.22, forgetUnique=0.28,
+        thinkMin=0.60, thinkMax=1.35, hardThink=0.35, label='Easy',
+    },
+    normal = {
+        temp=0.90, blunder=0.08, forgetAbility=0.06, forgetUnique=0.08,
+        thinkMin=0.75, thinkMax=1.70, hardThink=0.45, label='Normal',
+    },
+    hard = {
+        temp=0.32, blunder=0.02, forgetAbility=0.00, forgetUnique=0.02,
+        thinkMin=0.90, thinkMax=2.00, hardThink=0.55, label='Hard',
+    },
+}
+BOT.FLAVOR = {
+    'The crown looks heavy today.',
+    'A quiet district is a safe district.',
+    'Gold first, glory later.',
+    'I have a feeling about this card.',
+    'The city grows, one stone at a time.',
+    'Let them wonder what I picked.',
+    'Patience. The last district wins the race.',
+    'A merchant never rushes a bargain.',
+}
+
+function BOT.gameState()
+    return G
+end
+
+function BOT.normalizeDiff(value)
+    value = tostring(value or ''):lower()
+    if value == 'easy' or value == 'hard' or value == 'normal' then return value end
+    return 'normal'
+end
+
+function BOT.defaultDifficulty()
+    return BOT.normalizeDiff(G.botDefaultDifficulty or 'normal')
+end
+
+function BOT.difficultyOf(color)
+    G.botDifficulty = G.botDifficulty or {}
+    local override = color and G.botDifficulty[color]
+    if override then return BOT.normalizeDiff(override) end
+    return BOT.defaultDifficulty()
+end
+
+function BOT.profile(color)
+    return BOT.PROFILES[BOT.difficultyOf(color)] or BOT.PROFILES.normal
+end
+
+function BOT.diffLabel(color)
+    local p = BOT.profile(color)
+    return p.label or 'Normal'
+end
+
+function BOT.shortDiff(diff)
+    diff = BOT.normalizeDiff(diff)
+    if diff == 'easy' then return 'E' end
+    if diff == 'hard' then return 'H' end
+    return 'N'
+end
+
+function BOT.debug(color, decision, option)
+    if not G.debugMode then return end
+    local score = option and option.score
+    local reason = option and option.reason or ''
+    local name = option and (option.label or option.name or option.rank or option.color) or '?'
+    local scoreTxt = score and string.format('%.1f', score) or '?'
+    print(string.format('[BOT DBG] %s(%s) %s %s (score %s; %s)',
+        tostring(color), BOT.diffLabel(color), tostring(decision), tostring(name), scoreTxt, tostring(reason)))
+end
+
+function BOT.pick(color, options, decision)
+    if not options or #options == 0 then return nil end
+    local prof = BOT.profile(color)
+    if #options > 1 and math.random() < (prof.blunder or 0) then
+        local pick = options[math.random(#options)]
+        pick = pick or options[1]
+        BOT.debug(color, decision..' [blunder]', pick)
+        return pick
+    end
+    local maxS = -math.huge
+    for _, opt in ipairs(options) do
+        if (opt.score or 0) > maxS then maxS = opt.score or 0 end
+    end
+    local temp = math.max(0.08, prof.temp or 1)
+    local sum = 0
+    for _, opt in ipairs(options) do
+        opt._w = math.exp(((opt.score or 0) - maxS) / temp)
+        sum = sum + opt._w
+    end
+    local roll = math.random() * sum
+    local acc = 0
+    local chosen = options[#options]
+    for _, opt in ipairs(options) do
+        acc = acc + (opt._w or 0)
+        if roll <= acc then chosen = opt; break end
+    end
+    BOT.debug(color, decision, chosen)
+    return chosen
+end
+
+function BOT.thinkDelay(color, hardness)
+    if BOT.instant then return 0 end
+    local prof = BOT.profile(color)
+    local lo = prof.thinkMin or 0.6
+    local hi = prof.thinkMax or 2.0
+    local t = lo + math.random() * (hi - lo)
+    if hardness and hardness > 0 then
+        t = t + (prof.hardThink or 0.4) * math.min(1, hardness)
+    end
+    if t < 0.6 then t = 0.6 end
+    if t > 2.0 then t = 2.0 end
+    return t
+end
+
+function BOT.maybeFlavor(color)
+    if not G.botFlavorChat then return end
+    if math.random() >= 0.09 then return end
+    local line = BOT.FLAVOR[math.random(#BOT.FLAVOR)]
+    printToAll('🤖  '..tostring(color)..': "'..line..'"', {0.75, 0.82, 1.0})
+end
+
+function BOT.handSize(color)
+    if BOT.simHands and BOT.simHands[color] then return #BOT.simHands[color] end
+    local n = 0
+    pcall(function()
+        local p = Player[color]
+        if p then n = #(p.getHandObjects() or {}) end
+    end)
+    return n
+end
+
+function BOT.ownHand(color)
+    if BOT.simHands and BOT.simHands[color] then return BOT.simHands[color] end
+    local hand = {}
+    pcall(function()
+        local p = Player[color]
+        if not p then return end
+        for _, c in ipairs(p.getHandObjects() or {}) do
+            local n = c.getName() or ''
+            local d = DISTRICT_DATA[n]
+            if d then table.insert(hand, {name=n, cost=d[1], dtype=d[2], obj=c}) end
+        end
+    end)
+    return hand
+end
+
+function BOT.publicLeader(exclude)
+    local best, bestSize, bestScore, bestGold = nil, -1, -1, -1
+    for _, c in ipairs(G.players or {}) do
+        if c ~= exclude then
+            local size = G.citySize[c] or 0
+            local score = G.cityScore[c] or 0
+            local gold = G.gold[c] or 0
+            if size > bestSize or (size == bestSize and score > bestScore)
+               or (size == bestSize and score == bestScore and gold > bestGold) then
+                best, bestSize, bestScore, bestGold = c, size, score, gold
+            end
+        end
+    end
+    return best, bestSize, bestScore
+end
+
+function BOT.richest(exclude)
+    local best, bestG = nil, -1
+    for _, c in ipairs(G.players or {}) do
+        if c ~= exclude and (G.gold[c] or 0) > bestG then
+            best, bestG = c, G.gold[c] or 0
+        end
+    end
+    return best, bestG
+end
+
+function BOT.colorVariety(color)
+    local n = 0
+    local types = G.cityTypes and G.cityTypes[color]
+    if types then
+        for _, dtype in ipairs({'noble','religious','trade','military','unique'}) do
+            if types[dtype] then n = n + 1 end
+        end
+    end
+    if hasUnique and hasUnique(color, 'Haunted Quarter') then
+        -- Haunted Quarter can fill a missing type at game end; treat as a partial extra.
+        if n < 5 then n = n + 0.5 end
+    end
+    return n
+end
+
+function BOT.missingTypes(color)
+    local missing = {}
+    local types = (G.cityTypes and G.cityTypes[color]) or {}
+    for _, dtype in ipairs({'noble','religious','trade','military','unique'}) do
+        if not types[dtype] then missing[dtype] = true end
+    end
+    return missing
+end
+
+function BOT.characterFit(playerColor, guid)
+    local score = 0
+    local citySize = G.citySize[playerColor] or 0
+    local gold = G.gold[playerColor] or 0
+    local handSize = BOT.handSize(playerColor)
+    local threshold = cityThreshold()
+    local nearFinish = citySize >= threshold - 1
+    local closeFinish = citySize >= threshold - 2
+    local rank = CHAR_RANK[guid] or 0
+    local inc = 0
+    if incomeForChar then inc = incomeForChar(guid, playerColor) or 0 end
+
+    score = score + inc * 1.7
+    if guid == GUID.merchant then score = score + 1.3 end
+    if guid == GUID.architect then
+        score = score + gold * 0.45 + handSize * 0.55 + 2
+        if nearFinish then score = score + 6 elseif closeFinish then score = score + 3 end
+    elseif guid == GUID.navigator then
+        score = score + ((gold < 3 or handSize <= 1) and 3.5 or 2.2)
+        if G.currentChar == GUID.navigator then score = score + 1 end
+    elseif guid == GUID.scholar then
+        score = score + 2.4 + handSize * 0.2
+        if nearFinish then score = score + 3 end
+    elseif guid == GUID.king or guid == GUID.emperor or guid == GUID.patrician then
+        score = score + 2.2 + inc * 0.4
+        if (G.players and G.players[G.crownIndex] ~= playerColor) then score = score + 1.4 end
+        if (G.roundNumber or 0) >= 4 then score = score + 1.2 end
+    elseif guid == GUID.warlord or guid == GUID.diplomat or guid == GUID.marshal then
+        score = score + 1.6 + inc * 0.3
+        local leader = BOT.publicLeader(playerColor)
+        if leader and (G.citySize[leader] or 0) >= threshold - 1 then score = score + 3.5 end
+    elseif guid == GUID.assassin or guid == GUID.witch or guid == GUID.magistrate then
+        local leader = BOT.publicLeader(playerColor)
+        if leader and (G.citySize[leader] or 0) >= threshold - 2 then score = score + 3.2 end
+        score = score + 1.4
+    elseif guid == GUID.thief or guid == GUID.blackmailer then
+        local _, richG = BOT.richest(playerColor)
+        score = score + math.max(0, (richG or 0) - 2) * 0.45 + 1.1
+    elseif guid == GUID.magician or guid == GUID.wizard or guid == GUID.seer then
+        score = score + math.max(0, 3 - handSize) * 1.1 + math.max(0, 3 - gold) * 0.4
+    elseif guid == GUID.bishop or guid == GUID.abbot or guid == GUID.cardinal then
+        score = score + 1.3 + inc * 0.3
+        if nearFinish then score = score + 1.6 end
+    elseif guid == GUID.queen then
+        score = score + 1.5
+    elseif guid == GUID.artist then
+        score = score + citySize * 0.35 + 1
+    elseif guid == GUID.taxcollector then
+        score = score + (G.taxGold or 0) * 0.4 + 1
+    else
+        score = score + 1 + rank * 0.05
+    end
+    if gold <= 1 and (guid == GUID.merchant or guid == GUID.alchemist or guid == GUID.navigator) then
+        score = score + 1.4
+    end
+    if handSize <= 1 and (guid == GUID.architect or guid == GUID.scholar or guid == GUID.magician) then
+        score = score + 1.2
+    end
+    return score
+end
+
+function BOT.scoreCharacter(color, guid)
+    local score = BOT.characterFit(color, guid)
+    local leader, leaderSize = BOT.publicLeader(color)
+    if leader then
+        -- Deny a character that is especially good for the public leader.
+        score = score + BOT.characterFit(leader, guid) * 0.18
+        if (G.citySize[color] or 0) + 1 < (leaderSize or 0) then
+            score = score + 0.4
+        end
+    end
+    -- Seen-in-pool cards are still available; no extra cheat.
+    local seen = G.botSeenChars and G.botSeenChars[color]
+    if seen and seen.round == G.roundNumber and seen.guids and seen.guids[guid] then
+        score = score + 0.15
+    end
+    -- Late game: prefer finishers and disruption.
+    if (G.roundNumber or 0) >= 6 then
+        local rank = CHAR_RANK[guid] or 0
+        if rank == 4 or rank == 7 or rank == 8 or rank == 1 then score = score + 1.1 end
+    end
+    -- 2p/3p: slightly prefer flexible mid ranks on the first pick.
+    local picksLeft = 0
+    for _, g in ipairs(G.activeCharGuids or {}) do picksLeft = picksLeft + 1 end
+    if (G.playerCount or 0) <= 3 and picksLeft >= 4 then
+        score = score + 0.2
+    end
+    local reason = 'fit for own city/hand/gold'
+    if leader then
+        reason = reason .. '; leader '..leader..' at '..tostring(leaderSize)..' districts'
+    end
+    return score, reason
+end
+
+function BOT.chooseCharacter(color, pool)
+    pool = pool or G.activeCharGuids or {}
+    local options = {}
+    for _, guid in ipairs(pool) do
+        local score, reason = BOT.scoreCharacter(color, guid)
+        table.insert(options, {
+            guid = guid,
+            score = score,
+            reason = reason,
+            label = CHAR_NAME[guid] or guid,
+            name = CHAR_NAME[guid] or guid,
+        })
+    end
+    return BOT.pick(color, options, 'picked')
+end
+
+function BOT.chooseDiscardCharacter(color, pool)
+    pool = pool or G.activeCharGuids or {}
+    local options = {}
+    for _, guid in ipairs(pool) do
+        -- Discard the card that helps us least / helps the leader most.
+        local own = BOT.characterFit(color, guid)
+        local leader = BOT.publicLeader(color)
+        local threat = leader and BOT.characterFit(leader, guid) or 0
+        local score = -own + threat * 0.35
+        table.insert(options, {
+            guid = guid,
+            score = score,
+            reason = 'weakest remaining character for this seat',
+            label = CHAR_NAME[guid] or guid,
+        })
+    end
+    return BOT.pick(color, options, 'discarded')
+end
+
+function BOT.isFaceUpDiscard(guid)
+    return G.faceUpDiscards and guid and G.faceUpDiscards[guid] == true
+end
+
+function BOT.publicRankOptions(color, excludeGuid, scorer)
+    local options = {}
+    for rank, guid in pairs(G.gameCast or {}) do
+        if rank ~= 1 and guid and guid ~= excludeGuid
+           and guid ~= G.killedChar and guid ~= G.bewitchedChar
+           and guid ~= G.currentChar
+           and not BOT.isFaceUpDiscard(guid) then
+            local candidate = {rank=rank, guid=guid, label='rank '..rank..' '..(CHAR_NAME[guid] or '?')}
+            candidate.score = scorer and scorer(candidate) or rank
+            candidate.reason = 'public rank inference'
+            table.insert(options, candidate)
+        end
+    end
+    return options
+end
+
+function BOT.choosePublicRank(color, excludeGuid, scorer, decision)
+    local options = BOT.publicRankOptions(color, excludeGuid, scorer)
+    return BOT.pick(color, options, decision or 'targeted')
+end
+
+function BOT.scoreKeepCard(color, card, gold)
+    gold = gold or (G.gold[color] or 0)
+    local score = (card.cost or 0) * 1.4
+    if (card.cost or 0) <= gold then score = score + 3.2 end
+    if (card.cost or 0) <= gold + 2 then score = score + 1.1 end
+    local missing = BOT.missingTypes(color)
+    if card.dtype and missing[card.dtype] then score = score + 2.4 end
+    if G.cityNames[color] and G.cityNames[color][card.name] and not (hasUnique and hasUnique(color, 'Quarry')) then
+        score = score - 4
+    end
+    if card.name == 'Secret Vault' then score = score + 2.5 end
+    if card.dtype == 'unique' then score = score + 1.3 end
+    local citySize = G.citySize[color] or 0
+    local threshold = cityThreshold()
+    if citySize >= threshold - 2 and (card.cost or 99) <= gold then score = score + 2 end
+    return score
+end
+
+function BOT.chooseKeepCard(color, cards, gold)
+    local options = {}
+    for _, card in ipairs(cards or {}) do
+        table.insert(options, {
+            card = card,
+            name = card.name,
+            label = card.name,
+            score = BOT.scoreKeepCard(color, card, gold),
+            reason = 'affordability, color variety, and plan',
+        })
+    end
+    return BOT.pick(color, options, 'kept')
+end
+
+function BOT.scoreBuildCard(color, card, gold, extra)
+    extra = extra or {}
+    local cost = card.cost
+    if card.dtype == 'unique' and adjustedBuildCost then
+        cost = adjustedBuildCost(color, card.dtype, cost)
+    end
+    local score = (card.cost or 0) * 1.8
+    local citySize = G.citySize[color] or 0
+    local threshold = cityThreshold()
+    if citySize + 1 >= threshold then
+        score = score + 18
+    elseif citySize + 1 == threshold - 1 then
+        score = score + 8
+    elseif citySize + 1 == threshold - 2 then
+        score = score + 3.5
+    end
+    local missing = BOT.missingTypes(color)
+    if card.dtype and missing[card.dtype] then
+        score = score + 3.2
+        if BOT.colorVariety(color) >= 4 then score = score + 2.5 end
+    end
+    if card.dtype == 'unique' then
+        score = score + 2.0
+        if card.name == 'Smithy' or card.name == 'Laboratory' or card.name == 'Museum'
+           or card.name == 'Library' or card.name == 'Factory' or card.name == 'Quarry' then
+            score = score + 1.4
+        end
+        if card.name == 'Dragon Gate' or card.name == 'Monument' then score = score + 1.6 end
+    end
+    -- Race if ahead; spend efficiently if behind.
+    local leader = BOT.publicLeader(color)
+    if leader and (G.citySize[color] or 0) >= (G.citySize[leader] or 0) then
+        if (cost or 99) <= 3 then score = score + 1.4 end
+    end
+    if extra.followup then score = score + extra.followup * 5 end
+    if cost and gold and cost == gold and (card.cost or 0) >= 5 then score = score - 0.6 end
+    return score, cost
+end
+
+function BOT.scoreGather(color)
+    local goldScore, cardScore = 0, 0
+    local gold = G.gold[color] or 0
+    local hand = BOT.ownHand(color)
+    local affordableNow, affordablePlus2, bestGap = 0, 0, nil
+    local hasQuarry = hasUnique and hasUnique(color, 'Quarry')
+    for _, card in ipairs(hand) do
+        local dup = G.cityNames[color] and G.cityNames[color][card.name]
+        if card.name ~= 'Secret Vault' and (not dup or hasQuarry) then
+            local cost = card.cost
+            if card.dtype == 'unique' and adjustedBuildCost then
+                cost = adjustedBuildCost(color, card.dtype, cost)
+            end
+            if cost <= gold then affordableNow = affordableNow + 1 end
+            if cost <= gold + 2 then affordablePlus2 = affordablePlus2 + 1 end
+            local gap = math.max(0, cost - gold)
+            if not bestGap or gap < bestGap then bestGap = gap end
+        end
+    end
+    if affordablePlus2 > affordableNow then goldScore = goldScore + 6 end
+    if bestGap and bestGap <= 2 then goldScore = goldScore + 5 end
+    if bestGap and bestGap >= 3 then cardScore = cardScore + 3 end
+    if #hand <= 1 then cardScore = cardScore + 6 end
+    if #hand >= 4 then goldScore = goldScore + 2 end
+    if affordableNow == 0 then
+        if bestGap and bestGap <= 2 then goldScore = goldScore + 4 else cardScore = cardScore + 4 end
+    end
+    local citySize = G.citySize[color] or 0
+    if citySize >= cityThreshold() - 2 then goldScore = goldScore + 3 end
+    if hasUnique and hasUnique(color, 'Gold Mine') then goldScore = goldScore + 1.2 end
+    if hasUnique and (hasUnique(color, 'Library') or hasUnique(color, 'Observatory')) then
+        cardScore = cardScore + 1.4
+    end
+    return goldScore, cardScore
+end
+
+function BOT.chooseGather(color)
+    local goldScore, cardScore = BOT.scoreGather(color)
+    local options = {
+        {takeGold=true, score=goldScore, label='gold', reason='hand affordability and plan'},
+        {takeGold=false, score=cardScore, label='cards', reason='need more district options'},
+    }
+    local pick = BOT.pick(color, options, 'gathered')
+    return pick and pick.takeGold
+end
+
+function BOT.shouldForgetUnique(color)
+    local prof = BOT.profile(color)
+    return math.random() < (prof.forgetUnique or 0)
+end
+
+function BOT.shouldForgetAbility(color)
+    local prof = BOT.profile(color)
+    return math.random() < (prof.forgetAbility or 0)
+end
+
+function BOT.refreshDifficultyUI()
+    local def = BOT.defaultDifficulty()
+    local function paintDefault(id, diff, selectedColors, idleColors)
+        pcall(function()
+            UI.setAttribute(id, 'colors', def == diff and selectedColors or idleColors)
+        end)
+    end
+    paintDefault('btnBotDiffEasy', 'easy', '#1B5A32|#2E8A4A|#123D22|#1B5A32', '#3A2A1C|#5A4330|#24180F|#3A2A1C')
+    paintDefault('btnBotDiffNormal', 'normal', '#1B5A32|#2E8A4A|#123D22|#1B5A32', '#3A2A1C|#5A4330|#24180F|#3A2A1C')
+    paintDefault('btnBotDiffHard', 'hard', '#1B5A32|#2E8A4A|#123D22|#1B5A32', '#3A2A1C|#5A4330|#24180F|#3A2A1C')
+    if HUD and HUD.setThemedColors then
+        -- In-game copies are themed; highlight the active default with primary vs muted.
+        local function themePaint(id, on)
+            pcall(function() HUD.setThemedColors(id, on and 'btnPrimary' or 'btnMuted') end)
+        end
+        themePaint('btnBotDiffEasyG', def == 'easy')
+        themePaint('btnBotDiffNormalG', def == 'normal')
+        themePaint('btnBotDiffHardG', def == 'hard')
+    end
+    for _, color in ipairs(BOT.COLORS) do
+        local letter = BOT.LETTER[color] or '?'
+        local short = BOT.shortDiff(BOT.difficultyOf(color))
+        local label = letter..' '..short
+        local tip = color..' bot difficulty: '..BOT.diffLabel(color)..' (click to cycle)'
+        pcall(function()
+            UI.setValue('btnBotDiff_'..color, label)
+            UI.setAttribute('btnBotDiff_'..color, 'tooltip', tip)
+            UI.setValue('btnBotDiffG_'..color, label)
+            UI.setAttribute('btnBotDiffG_'..color, 'tooltip', tip)
+        end)
+    end
+    local flavor = G.botFlavorChat and 'True' or 'False'
+    pcall(function() UI.setAttribute('togBotFlavor', 'isOn', flavor) end)
+    pcall(function() UI.setAttribute('togBotFlavorG', 'isOn', flavor) end)
+end
+
+function BOT.setDefaultDifficulty(diff)
+    G.botDefaultDifficulty = BOT.normalizeDiff(diff)
+    BOT.refreshDifficultyUI()
+    log('[BOT] Default difficulty set to '..BOT.PROFILES[G.botDefaultDifficulty].label..'.')
+end
+
+function BOT.cycleDifficulty(color)
+    if not color then return end
+    G.botDifficulty = G.botDifficulty or {}
+    local cur = BOT.difficultyOf(color)
+    local nxt = 'easy'
+    if cur == 'easy' then nxt = 'normal' elseif cur == 'normal' then nxt = 'hard' end
+    G.botDifficulty[color] = nxt
+    BOT.refreshDifficultyUI()
+    log('[BOT] '..color..' difficulty set to '..BOT.PROFILES[nxt].label..'.')
+end
+
+function BOT.announceAdded(color)
+    log('[BOT] '..color..' ('..BOT.diffLabel(color)..') is now a computer player.')
+end
+
+function BOT.encodeSave()
+    G.botDifficulty = G.botDifficulty or {}
+    local parts = {
+        'botDefaultDifficulty='..tostring(BOT.defaultDifficulty()),
+        'botFlavorChat='..tostring(G.botFlavorChat and true or false),
+        'debugMode='..tostring(G.debugMode and true or false),
+        'autoEndTurn='..tostring(G.autoEndTurn and true or false),
+        'turnTimerEnabled='..tostring(G.turnTimerEnabled and true or false),
+        'turnTimerSeconds='..tostring(G.turnTimerSeconds or 60),
+    }
+    local bots = {}
+    for color, on in pairs(G.bots or {}) do
+        if on then table.insert(bots, color) end
+    end
+    table.insert(parts, 'bots='..table.concat(bots, ','))
+    local diffs = {}
+    for color, diff in pairs(G.botDifficulty) do
+        table.insert(diffs, color..':'..BOT.normalizeDiff(diff))
+    end
+    table.insert(parts, 'botDifficulty='..table.concat(diffs, ','))
+    return table.concat(parts, ';')
+end
+
+function BOT.decodeSave(saved)
+    if not saved or saved == '' then return end
+    for pair in string.gmatch(saved, '[^;]+') do
+        local k, v = pair:match('^([^=]+)=(.*)$')
+        if k == 'botDefaultDifficulty' then
+            G.botDefaultDifficulty = BOT.normalizeDiff(v)
+        elseif k == 'botFlavorChat' then
+            G.botFlavorChat = (v == 'true')
+        elseif k == 'debugMode' then
+            G.debugMode = (v == 'true')
+        elseif k == 'autoEndTurn' then
+            G.autoEndTurn = (v == 'true')
+        elseif k == 'turnTimerEnabled' then
+            G.turnTimerEnabled = (v == 'true')
+        elseif k == 'turnTimerSeconds' then
+            G.turnTimerSeconds = tonumber(v) or G.turnTimerSeconds
+        elseif k == 'bots' then
+            G.bots = G.bots or {}
+            for color in string.gmatch(v or '', '[^,]+') do
+                G.bots[color] = true
+            end
+        elseif k == 'botDifficulty' then
+            G.botDifficulty = G.botDifficulty or {}
+            for item in string.gmatch(v or '', '[^,]+') do
+                local color, diff = item:match('^([^:]+):(.+)$')
+                if color then G.botDifficulty[color] = BOT.normalizeDiff(diff) end
+            end
+        end
+    end
+end
+
+function onBotDiffDefault(player, value, id)
+    id = id or ''
+    if id:find('Easy') then BOT.setDefaultDifficulty('easy')
+    elseif id:find('Hard') then BOT.setDefaultDifficulty('hard')
+    else BOT.setDefaultDifficulty('normal') end
+end
+
+function onBotDiffCycle(player, value, id)
+    local color = id and id:match('btnBotDiff_(.+)$')
+    BOT.cycleDifficulty(color)
+end
+
+function onBotDiffCycleGame(player, value, id)
+    local color = id and id:match('btnBotDiffG_(.+)$')
+    BOT.cycleDifficulty(color)
+end
+
+function onBotFlavorToggle(player, value, id)
+    G.botFlavorChat = (value == 'True')
+    BOT.refreshDifficultyUI()
+    if G.botFlavorChat then
+        log('[BOT] Flavor chat enabled.')
+    else
+        log('[BOT] Flavor chat disabled.')
+    end
+end
+
 -- ============================================================
 --  BOT (COMPUTER PLAYER) SYSTEM
 --  Bots can be toggled per color in the setup panel.
---  During selection they auto-pick a random character.
---  During their turn they take gold, try to build the best
---  affordable district, then end turn automatically.
+--  Difficulty (Easy / Normal / Hard) is a global default plus
+--  optional per-bot overrides. Decisions use scored options and
+--  softmax sampling; see the BOT brain comment for the no-cheat rule.
 -- ============================================================
 
 -- Colors currently assigned as bots (set from UI toggles)
@@ -11766,7 +12456,7 @@ function HUD.refreshBodyHeightForPrefix(prefix)
         end
     end
     if hudIsActive(HUD.xid(prefix, 'btnBotsToggle')) then
-        total = total + 26 + (hudIsActive(HUD.xid(prefix, 'pnlBotsGame')) and 93 or 0)
+        total = total + 26 + (hudIsActive(HUD.xid(prefix, 'pnlBotsGame')) and 199 or 0)
         rows = rows + 1
     end
     if rows > 1 then total = total + HUD_BODY_SPACING * (rows - 1) end
@@ -11872,13 +12562,14 @@ function onBotToggle(player, value, id)
     if not color then return end
     if value == 'True' then
         G.bots[color] = true
-        log('[BOT] '..color..' is now a computer player.')
+        if BOT and BOT.announceAdded then BOT.announceAdded(color) else log('[BOT] '..color..' is now a computer player.') end
     else
         G.bots[color] = nil
         log('[BOT] '..color..' is now a human player.')
     end
     -- Sync the in-game panel toggle to match
     pcall(function() UI.setAttribute('togBotG_'..color, 'isOn', value) end)
+    if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
     if G.setupMode == 'manual' then refreshManualValidation() end
 end
 
@@ -11888,7 +12579,7 @@ function onBotToggleGame(player, value, id)
     if not color then return end
     if value == 'True' then
         G.bots[color] = true
-        log('[BOT] '..color..' is now a computer player.')
+        if BOT and BOT.announceAdded then BOT.announceAdded(color) else log('[BOT] '..color..' is now a computer player.') end
         -- Resume if game is waiting on this player
         if G.phase == 'TURN' and G.currentColor == color then
             Wait.time(function() botDoTurn(color) end, 1.5)
@@ -11903,6 +12594,7 @@ function onBotToggleGame(player, value, id)
         G.bots[color] = nil
         log('[BOT] '..color..' is now a human player.')
     end
+    if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
     -- Sync the setup panel toggle and every HUD copy of the in-game toggle
     pcall(function() UI.setAttribute('togBot_'..color, 'isOn', value) end)
     pcall(function() UI.setAttribute('togBotG_'..color, 'isOn', value) end)
@@ -11924,6 +12616,7 @@ function onBtnBotsToggle(player)
                 UI.setAttribute('togBotG_'..c, 'isOn', isBot(c) and 'True' or 'False')
             end)
         end
+        if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
         UI.setAttribute('pnlBotsGame', 'active', 'true')
         UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▴')
         if hudScheduleBodyHeight then hudScheduleBodyHeight() end
@@ -11955,9 +12648,9 @@ function botDoSelection(color)
         seen.guids[guid] = true
     end
 
-    -- Simple heuristic: prefer characters that grant income matching city
-    -- For testing purposes, just pick a random available character
-    local pick = G.activeCharGuids[math.random(#G.activeCharGuids)]
+    -- Score available characters from public info + own seat, then sample.
+    local choice = BOT and BOT.chooseCharacter and BOT.chooseCharacter(color, G.activeCharGuids)
+    local pick = (choice and choice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
     local pickName = CHAR_NAME[pick] or '?'
 
     -- Register choice (same logic as onBtnReady for normal step)
@@ -12002,7 +12695,8 @@ function botDoSelection(color)
                 Wait.time(function() G.twoPlayerDiscardPending=false; advanceSelection() end, 0.3)
                 return
             end
-            local discard = G.activeCharGuids[math.random(#G.activeCharGuids)]
+            local discardChoice = BOT and BOT.chooseDiscardCharacter and BOT.chooseDiscardCharacter(color, G.activeCharGuids)
+            local discard = (discardChoice and discardChoice.guid) or G.activeCharGuids[math.random(#G.activeCharGuids)]
             removeValue(G.activeCharGuids, discard)
             local dc = obj(discard)
             if dc then
@@ -12126,6 +12820,9 @@ local function botPickBuild(color, extraGold)
                     color, hand, card, goldLeft, remainingBuilds - 1, hasQuarry, traderLockedToTrade
                 )
                 local score = card.cost * 2
+                if BOT and BOT.scoreBuildCard then
+                    score = BOT.scoreBuildCard(color, card, gold, {followup = followupBuilds})
+                end
 
                 if citySize + 1 >= threshold then
                     score = score + 40
@@ -12150,23 +12847,34 @@ local function botPickBuild(color, extraGold)
                     score = score + 1
                 end
 
-                if not best
-                   or score > bestScore
-                   or (score == bestScore and cost < best.cost)
-                   or (score == bestScore and cost == best.cost and card.cost > (best.faceValue or best.cost)) then
-                    bestScore = score
-                    best = {
-                        name = card.name,
-                        cost = cost,
-                        faceValue = card.cost,
-                        obj = card.obj,
-                        dtype = card.dtype,
-                    }
-                end
+                if not best then best = {} end
+                best._options = best._options or {}
+                table.insert(best._options, {
+                    name = card.name,
+                    cost = cost,
+                    faceValue = card.cost,
+                    obj = card.obj,
+                    dtype = card.dtype,
+                    score = score,
+                    label = card.name,
+                    reason = 'cost, points, color variety, and race',
+                })
             end
         end
     end
-    return best
+    if best and best._options and #best._options > 0 then
+        local picked = (BOT and BOT.pick) and BOT.pick(color, best._options, 'built') or best._options[1]
+        if picked then
+            return {
+                name = picked.name,
+                cost = picked.cost,
+                faceValue = picked.faceValue,
+                obj = picked.obj,
+                dtype = picked.dtype,
+            }
+        end
+    end
+    return nil
 end
 
 local function botPickCardinalBorrowTarget(color, shortfall)
@@ -12433,6 +13141,13 @@ end
 -- Use any available interactive unique district abilities during the bot's turn.
 -- Calls onDone() when finished (may be async if multiple abilities chain).
 local function botUseUniqueAbilities(color, onDone)
+    if BOT and BOT.shouldForgetUnique and BOT.shouldForgetUnique(color) then
+        if G.debugMode then
+            print('[BOT DBG] '..color..'('..BOT.diffLabel(color)..') forgot a district ability this turn')
+        end
+        onDone()
+        return
+    end
     -- Laboratory: discard cheapest hand card for 2g — do this if bot can't afford anything
     if hasUnique(color, 'Laboratory') and not G.labUsed and not G.labPending then
         local build = botPickAnyBuild(color, 0)
@@ -12461,10 +13176,13 @@ local function botUseUniqueAbilities(color, onDone)
         end
     end
 
-    -- Smithy: pay 2g, draw 3 cards — do this if bot has gold but no affordable build
+    -- Smithy: pay 2g, draw 3 cards — use when the hand is weak or gold can spare 2
     if hasUnique(color, 'Smithy') and not G.smithyUsed then
         local build = botPickAnyBuild(color, 0)
-        if not build and (G.gold[color] or 0) >= 2 then
+        local goldNow = G.gold[color] or 0
+        local handNow = botGetHand(color)
+        local weakHand = (#handNow <= 2) or (not build)
+        if weakHand and goldNow >= 2 and (not build or goldNow >= ((build.cost or 0) + 2) or (build.faceValue or 0) <= 2) then
             G.smithyUsed = true
             takeGold(color, 2)
             local deck = findDistrictDeck()
@@ -12479,11 +13197,21 @@ local function botUseUniqueAbilities(color, onDone)
     -- Museum: tuck cheapest hand card for +1 endgame pt (once per turn)
     if hasUnique(color, 'Museum') and not G.museumUsed then
         local hand = botGetHand(color)
-        if #hand > 0 then
+        local planned = botPickAnyBuild(color, 0)
+        if #hand > 1 or (planned == nil and #hand > 0) then
             G.museumUsed = true
             local cheapCard, cheapCost = nil, math.huge
             for _, c in ipairs(hand) do
-                if c.cost < cheapCost then cheapCost = c.cost; cheapCard = c end
+                if planned and c.name == planned.name then
+                    -- keep the planned build in hand
+                elseif c.cost < cheapCost then
+                    cheapCost = c.cost; cheapCard = c
+                end
+            end
+            if not cheapCard then
+                for _, c in ipairs(hand) do
+                    if c.cost < cheapCost then cheapCost = c.cost; cheapCard = c end
+                end
             end
             if cheapCard then
                 G.museumCards = G.museumCards or {}
@@ -12979,6 +13707,10 @@ local function botEstimateBuildValue(color, extraGold)
 end
 
 local function botShouldTakeGoldOnGather(color)
+    if BOT and BOT.chooseGather then
+        local takeGold = BOT.chooseGather(color)
+        if takeGold ~= nil then return takeGold end
+    end
     local buildWithGold = botPickAnyBuild(color, 2)
     if buildWithGold then
         return true
@@ -13069,7 +13801,8 @@ end
 local function botBestPublicRankTarget(excludeGuid, scorer)
     local best, bestScore = nil, -math.huge
     for rank, guid in pairs(G.gameCast or {}) do
-        if rank ~= 1 and guid ~= excludeGuid and guid ~= G.killedChar and guid ~= G.bewitchedChar then
+        if rank ~= 1 and guid ~= excludeGuid and guid ~= G.killedChar and guid ~= G.bewitchedChar
+           and guid ~= G.currentChar and not (BOT and BOT.isFaceUpDiscard and BOT.isFaceUpDiscard(guid)) then
             local candidate = {rank=rank, guid=guid}
             local score = scorer and scorer(candidate) or rank
             if score > bestScore then
@@ -13095,15 +13828,21 @@ local function botBestPublicRankTargetRandomized(excludeGuid, scorer)
     local candidates = {}
     local topScore = -math.huge
     for rank, guid in pairs(G.gameCast or {}) do
-        if rank ~= 1 and guid ~= excludeGuid and guid ~= G.killedChar and guid ~= G.bewitchedChar then
-            local candidate = {rank=rank, guid=guid}
+        if rank ~= 1 and guid ~= excludeGuid and guid ~= G.killedChar and guid ~= G.bewitchedChar
+           and guid ~= G.currentChar and not (BOT and BOT.isFaceUpDiscard and BOT.isFaceUpDiscard(guid)) then
+            local candidate = {rank=rank, guid=guid, label='rank '..rank..' '..(CHAR_NAME[guid] or '?')}
             local score = scorer and scorer(candidate) or rank
             candidate.score = score
+            candidate.reason = 'public rank inference'
             table.insert(candidates, candidate)
             if score > topScore then topScore = score end
         end
     end
     if #candidates == 0 then return nil, nil end
+    if BOT and BOT.pick then
+        local picked = BOT.pick(G.currentColor, candidates, 'targeted')
+        if picked then return {rank=picked.rank, guid=picked.guid}, picked.score end
+    end
     table.sort(candidates, function(a, b)
         if a.score == b.score then return a.rank < b.rank end
         return a.score > b.score
@@ -13318,7 +14057,8 @@ end
 local function botBestBlackmailerTargets(color)
     local baseCandidates = {}
     for rank, guid in pairs(G.gameCast or {}) do
-        if rank ~= 1 and guid and guid ~= G.killedChar and guid ~= G.bewitchedChar then
+        if rank ~= 1 and guid and guid ~= G.killedChar and guid ~= G.bewitchedChar
+           and guid ~= G.currentChar and not (BOT and BOT.isFaceUpDiscard and BOT.isFaceUpDiscard(guid)) then
             table.insert(baseCandidates, {
                 rank = rank,
                 guid = guid,
@@ -13644,7 +14384,8 @@ end
 local function botBestMagistrateTargets(color)
     local baseCandidates = {}
     for rank, guid in pairs(G.gameCast or {}) do
-        if rank ~= 1 and guid and guid ~= G.killedChar and guid ~= G.bewitchedChar then
+        if rank ~= 1 and guid and guid ~= G.killedChar and guid ~= G.bewitchedChar
+           and guid ~= G.currentChar and not (BOT and BOT.isFaceUpDiscard and BOT.isFaceUpDiscard(guid)) then
             table.insert(baseCandidates, {
                 rank = rank,
                 guid = guid,
@@ -13843,6 +14584,14 @@ end
 local function botDoCharacterAbility(color, onDone)
     local guid = G.currentChar
     if G.abilityUsed then onDone(); return end
+    if BOT and BOT.shouldForgetAbility and BOT.shouldForgetAbility(color) then
+        if G.debugMode then
+            print('[BOT DBG] '..color..'('..BOT.diffLabel(color)..') forgot to use '..tostring(CHAR_NAME[guid] or 'ability'))
+        end
+        G.abilityUsed = true
+        Wait.time(onDone, 0.3)
+        return
+    end
     G.abilityUsed = true
 
     -- ── Rank 1 ──
@@ -13933,9 +14682,9 @@ local function botDoCharacterAbility(color, onDone)
 
     -- ── Rank 2 ──
     elseif guid == GUID.thief then
-        -- Rob the richest-city opponent's rank
-        local target = botBestTargetRank(color, G.killedChar, function(candidate)
-            return botRankThreatScore(color, candidate) + (G.gold[candidate.color] or 0) * 2
+        -- Public-info only: infer a rich / high-tempo rank. Never look up hidden owners.
+        local target = botBestPublicRankTargetRandomized(G.killedChar, function(candidate)
+            return botPublicStrategicRankScore(color, candidate, 'thief')
         end)
         if target then
             G.robbedChar = target.guid
@@ -13964,27 +14713,44 @@ local function botDoCharacterAbility(color, onDone)
         Wait.time(onDone, 1.5)
 
     elseif guid == GUID.spy then
-        -- Spy on the player/type pair with the best immediate payoff.
-        local opp, dtype, matches, bestScore = nil, 'trade', 0, -math.huge
+        -- Pick a target from public hand size / gold, then legally inspect that hand.
+        local options = {}
         for _, candidateColor in ipairs(G.players or {}) do
             if candidateColor ~= color then
-                for _, candidateType in ipairs(BOT_DISTRICT_TYPES) do
-                    local candidateMatches = G.buildTypes[candidateColor] and G.buildTypes[candidateColor][candidateType] or 0
-                    local score = candidateMatches * 8 + botEstimateBuildValue(color, candidateMatches) * 2
-                    if score > bestScore then
-                        opp = candidateColor
-                        dtype = candidateType
-                        matches = candidateMatches
-                        bestScore = score
-                    end
-                end
+                local hs = BOT and BOT.handSize and BOT.handSize(candidateColor) or 0
+                local score = hs * 3 + (G.gold[candidateColor] or 0) * 0.8 + (G.citySize[candidateColor] or 0) * 0.4
+                table.insert(options, {color=candidateColor, score=score, label=candidateColor, reason='public hand size and gold'})
             end
         end
+        local picked = BOT and BOT.pick and BOT.pick(color, options, 'spied')
+        local opp = picked and picked.color
+        local dtype, matches = 'trade', 0
         if opp then
-            G.spyData = { color=color }
-            if matches > 0 then giveGold(color, matches) end
+            -- After naming the target, looking at their hand is legal for Spy.
+            local typeCounts = {noble=0, religious=0, trade=0, military=0, unique=0}
+            pcall(function()
+                local hand = Player[opp] and Player[opp].getHandObjects() or {}
+                for _, hcard in ipairs(hand) do
+                    local hn = (hcard.getName() or ''):match('^%s*(.-)%s*$')
+                    local dd = DISTRICT_DATA[hn]
+                    if dd and typeCounts[dd[2]] then typeCounts[dd[2]] = typeCounts[dd[2]] + 1 end
+                end
+            end)
+            local bestTypeScore = -1
+            for _, candidateType in ipairs(BOT_DISTRICT_TYPES) do
+                if (typeCounts[candidateType] or 0) > bestTypeScore then
+                    bestTypeScore = typeCounts[candidateType] or 0
+                    dtype = candidateType
+                    matches = bestTypeScore
+                end
+            end
+            G.spyData = { color=color, target=opp }
+            local goldTake = math.min(matches, G.gold[opp] or 0)
+            if goldTake > 0 then takeGold(opp, goldTake); giveGold(color, goldTake) end
+            local deck = findDistrictDeck()
+            if deck and matches > 0 then deck.deal(matches, color) end
             printToAll('🕵  '..color..' (Bot/Spy) spied on '..opp..'.',{0.7,0.9,0.7})
-            logTo(color, '[BOT] Spy gained '..matches..'g from '..opp.."'s "..dtype..' districts.')
+            logTo(color, '[BOT] Spy found '..matches..' '..dtype..' card(s) in '..opp.."'s hand.")
         else
             logTo(color, '[BOT] Spy: explicit pass (no legal target).')
         end
@@ -13992,17 +14758,21 @@ local function botDoCharacterAbility(color, onDone)
 
     -- ── Rank 3 ──
     elseif guid == GUID.magician then
-        -- Swap only when another hand is materially better.
-        local best, bestGain = nil, 0
-        local myStats = botHandStats(color)
+        -- Swap using public hand sizes only. Card names in other hands stay hidden.
+        local options = {}
+        local myCount = BOT and BOT.handSize and BOT.handSize(color) or botHandStats(color).count
         for _, c in ipairs(G.players or {}) do
             if c ~= color then
-                local theirStats = botHandStats(c)
-                local gain = (theirStats.total - myStats.total) + (theirStats.count - myStats.count) * 2 + (theirStats.bestCost - myStats.bestCost) * 2
-                if gain > bestGain then best = c; bestGain = gain end
+                local theirCount = BOT and BOT.handSize and BOT.handSize(c) or 0
+                local gain = (theirCount - myCount) * 3 + ((G.citySize[c] or 0) - (G.citySize[color] or 0))
+                table.insert(options, {color=c, score=gain, label=c, reason='public hand size'})
             end
         end
-        if best and bestGain >= 4 then
+        table.insert(options, {color=nil, score=1.5, label='redraw', reason='keep own hand and cycle weak cards'})
+        local magPick = BOT and BOT.pick and BOT.pick(color, options, 'magician')
+        local best = magPick and magPick.color
+        local bestGain = magPick and magPick.score or 0
+        if best and bestGain >= 3 then
             -- Swap hands
             local myHand, theirHand = {}, {}
             pcall(function()
@@ -14821,7 +15591,8 @@ function botDoTurn(color)
         return
     end
 
-    printToAll('🤖  '..color..' (Bot) is taking their turn...',{0.7,0.8,1.0})
+    printToAll('🤖  '..color..' (Bot/'..((BOT and BOT.diffLabel and BOT.diffLabel(color)) or 'Normal')..') is taking their turn...',{0.7,0.8,1.0})
+    if BOT and BOT.maybeFlavor then BOT.maybeFlavor(color) end
 
     -- Resolve blackmail if this bot is threatened.
     -- The token is face-down so the bot doesn't know if it is the real or fake target.
@@ -14879,29 +15650,44 @@ function botDoTurn(color)
             applyGatherPassives(color, 'gold')
             Wait.time(function() botBuildAndEnd(color) end, 0.5)
         else
-            -- Can't afford anything — draw 2, keep 1
+            -- Draw 2, keep 1 (Library keeps both). Score the keep from own hand.
+            local before = {}
+            pcall(function()
+                local p = Player[color]
+                if p then
+                    for _, ho in ipairs(p.getHandObjects() or {}) do before[ho.getGUID()] = true end
+                end
+            end)
             local deck = findDistrictDeck()
             if deck then
-                deck.deal(2, color)
+                local drawN = 2
+                if hasUnique(color, 'Observatory') then drawN = 3 end
+                deck.deal(drawN, color)
                 Wait.time(function()
-                    -- Discard cheaper of the two new cards
-                    local allHand = {}
+                    local drawn = {}
                     pcall(function()
-                        local p = Player[color]; if p then allHand = p.getHandObjects() end
-                    end)
-                    if #allHand > 4 then
-                        -- Find cheapest district card to discard
-                        local cheapIdx, cheapCost = nil, math.huge
-                        for i, ho in ipairs(allHand) do
-                            local d = DISTRICT_DATA[ho.getName() or '']
-                            if d and d[1] < cheapCost then cheapCost=d[1]; cheapIdx=i end
+                        local p = Player[color]
+                        if not p then return end
+                        for _, ho in ipairs(p.getHandObjects() or {}) do
+                            if not before[ho.getGUID()] then
+                                local n = ho.getName() or ''
+                                local d = DISTRICT_DATA[n]
+                                if d then table.insert(drawn, {name=n, cost=d[1], dtype=d[2], obj=ho}) end
+                            end
                         end
-                        if cheapIdx then
-                            local extra = allHand[cheapIdx]
-                            pcall(function()
-                                extra.setPosition({x=0, y=4, z=0})  -- escape hand zone
-                                Wait.time(function() discardToBottom(extra) end, 0.15)
-                            end)
+                    end)
+                    local keepBoth = hasUnique(color, 'Library')
+                    if not keepBoth and #drawn > 1 then
+                        local keep = BOT and BOT.chooseKeepCard and BOT.chooseKeepCard(color, drawn, G.gold[color] or 0)
+                        local keepObj = keep and keep.card and keep.card.obj
+                        for _, card in ipairs(drawn) do
+                            if card.obj ~= keepObj then
+                                local extra = card.obj
+                                pcall(function()
+                                    extra.setPosition({x=0, y=4, z=0})
+                                    Wait.time(function() discardToBottom(extra) end, 0.15)
+                                end)
+                            end
                         end
                     end
                     Wait.time(function() botBuildAndEnd(color) end, 0.6)
@@ -14917,9 +15703,10 @@ function botDoTurn(color)
     end
 
     local function startAbilityPhase()
+        local delay = (BOT and BOT.thinkDelay and BOT.thinkDelay(color, 0.7)) or 0.8
         Wait.time(function()
             botDoCharacterAbility(color, afterAbility)
-        end, 0.4)
+        end, delay)
     end
 
     local preAbilityBuild = botPickPreAbilityIncomeBuild(color)
@@ -14964,7 +15751,8 @@ function botTakeover(color)
     G.bots = G.bots or {}
     G.bots[color] = true
     printToAll('👤➜🤖  '..color..' left — a bot will take over.',{0.8,0.8,0.5})
-    log(color..' seat is now a bot (spectator/disconnect takeover).')
+    if BOT and BOT.announceAdded then BOT.announceAdded(color) else log(color..' seat is now a bot (spectator/disconnect takeover).') end
+    if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
 
     -- Sync toggles (setup + in-game bot panel)
     pcall(function() UI.setAttribute('togBot_'..color,'isOn','True') end)
@@ -15100,8 +15888,14 @@ function onPlayerDisconnect(player)
     end
 end
 
-function onLoad()
+function onSave()
+    if BOT and BOT.encodeSave then return BOT.encodeSave() end
+    return ''
+end
+
+function onLoad(saved_data)
     math.randomseed(os.time())
+    if BOT and BOT.decodeSave then BOT.decodeSave(saved_data) end
     if HUD and HUD.installUiWrap then HUD.installUiWrap() end
     buildUI()
     refreshUniqueSetupUI()
@@ -15120,5 +15914,6 @@ function onLoad()
     if HUD and HUD.installUiWrap then HUD.installUiWrap() end
     if setupHubApplyTab then setupHubApplyTab() end
     if hudShowPickerForSeated then hudShowPickerForSeated() end
+    if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
     log(' loaded. Workshop homes snapshotted for Reset Table. Configure the cast, then Start Game.')
 end
