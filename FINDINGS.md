@@ -26,6 +26,33 @@ Checked against `main` and PRs #6–#15. All three bugs below are already on `ma
 - **Source:** pre-existing on `main`. Status text is UI, so the same fix is on PR #6.
 - **Fix:** after Pay or Refuse, `txtStatus` now says the threat is resolved.
 
+### Blackmail status stayed on Waiting after Reveal or Pass
+
+- **Source:** pre-existing on `main`. Status text is UI, so the same fix is on PR #6 `cursor/hud-setup-hub-ui-picker-8a44`.
+- **Cause:** Refuse set `txtStatus` to “Waiting for the Blackmailer”. `blackmailerReveal` and `blackmailerPass` cleared the pending refusal and returned without writing a new status.
+- **Fix:** both resolution paths set `txtStatus` to “blackmail resolved…”.
+- **Check:** `lua5.2 tools/live_break_checks.lua` refuses, then Pass and Reveal, and expects the waiting text to be gone.
+
+### Selection confirm used a stale character
+
+- **Source:** pre-existing on `main`. Selection rules, so the same fix is on PR #9 `cursor/rules-selection-discard-1e47`.
+- **Cause:** a rejected confirm left `G.pendingChoice` on the returned card. The next confirm assigned that stale card instead of the character still in hand.
+- **Fix:** confirm adopts the single pool card still in hand, and a rejected confirm clears `G.pendingChoice`.
+
+### Second reset short-dealt and logged 83 uniques
+
+- **Source:** pre-existing on `main`. Setup and reset UI, so the same fix is on PR #6.
+- **Cause:** TTS destroys the unique deck when its last card is taken. The fallback lookup then adopted the district deck. All-uniques counted every district card, dealing started before the long re-merge finished, and a unique that missed the merge stayed loose.
+- **Fix:** rebuild the unique home deck, wait for unique setup before the deal, and return loose district cards to the district deck.
+- **Check:** the live harness starts an all-uniques game, destroys emptied unique decks, and repeats reset/start three times. Each start deals 4 and 4, logs 30 uniques, and leaves no loose Armory.
+
+### Gold recount silently zeroed tracked gold
+
+- **Source:** pre-existing on `main`. Gold bookkeeping, so the same fix is on PR #14 `cursor/rules-remaining-audit-fixes-de28`. The earlier HUD port on PR #6 still contains the same recount change.
+- **Cause:** `beginSelectionPhase` calls `recountPhysicalGold`, which scanned coins named Gold within radius 14 of each seat and assigned that count to `G.gold`. A scan that found none wrote 0 over the tracked total. Live Orange stayed at tracked 4 while the table scan reported 0, so the coins were missed by the seat scan (moved, stacked, renamed, or outside the radius). The code bug was treating that short scan as the spendable total.
+- **Fix:** keep tracked gold, log both counts, and restore missing coins from the bowl.
+- **Check:** the harness moves Orange’s coins off the seat, recounts, and expects tracked gold to stay 4 with coins restored.
+
 ### Wishing Well scoring
 
 Official 2016 card text is +1 for each unique district in the city, including the Wishing Well. The current score already counts the Well itself. That scoring is unchanged. An older audit row that said the Well must exclude itself was wrong.

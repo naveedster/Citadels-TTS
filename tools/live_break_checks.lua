@@ -212,6 +212,14 @@ do
         onChat('!pass', {color = 'Red', host = false})
         local resolved = UI.getValue('txtStatus') or ''
         check('Blackmailer pass updates status', resolved:find('Waiting for the Blackmailer', 1, true) == nil and resolved:find('blackmail resolved', 1, true) ~= nil, resolved)
+
+        G.blackmailRefusalPending = {color = 'White', charGuid = G.currentChar}
+        G.blackmailRealChar = 'af751d'
+        G.gold.White = 4
+        UI.setValue('txtStatus', 'White refused blackmail.\nWaiting for the Blackmailer, then use ability and build.')
+        onChat('!flip', {color = 'Red', host = false})
+        local revealed = UI.getValue('txtStatus') or ''
+        check('Blackmailer reveal updates status', revealed:find('Waiting for the Blackmailer', 1, true) == nil and revealed:find('blackmail resolved', 1, true) ~= nil, revealed)
     end
 end
 
@@ -261,7 +269,7 @@ do
     end
 end
 
--- Destroyed unique deck: two resets must restore 54+30 and deal 4 each.
+-- Destroyed unique deck: a fresh game and three resets must restore 54+30 and deal 4 each.
 do
     local World, G, err = loadWorld({'White', 'Red'})
     check('reset world loads', World ~= nil, err)
@@ -293,6 +301,20 @@ do
             for _, c in ipairs(World.districtCards()) do if c.zone == 'table' then n = n + 1 end end
             return n
         end
+        local function armoryLoose()
+            for _, c in ipairs(World.districtCards()) do
+                if c.name == 'Armory' and c.zone == 'table' then return true end
+            end
+            return false
+        end
+        local function latestUniqueLog()
+            local added = nil
+            for _, line in ipairs(World.logs()) do
+                local n = tostring(line):match('District deck ready: (%d+) unique districts added')
+                if n then added = tonumber(n) end
+            end
+            return added
+        end
         local function destroyEmptyUniqueDecks()
             for _, o in ipairs(World.objects()) do
                 if o.type == 'Deck' and o.guid ~= '562430' and o.contents and #o.contents == 0 then
@@ -300,25 +322,27 @@ do
                 end
             end
         end
-        for pass = 1, 2 do
+        -- Fresh game, then three reset/start cycles. TTS destroys the emptied unique deck.
+        for pass = 1, 4 do
             onBtnStart({color = 'White', host = true})
             local fok, ferr = World.flush(40000)
             check('all-uniques start ' .. pass .. ' deals 4 and 4',
                 fok and #(World.hands().White or {}) == 4 and #(World.hands().Red or {}) == 4,
                 tostring(ferr) .. ' W=' .. #(World.hands().White or {}) .. ' R=' .. #(World.hands().Red or {}))
-            local added = nil
-            for _, line in ipairs(World.logs()) do
-                local n = tostring(line):match('District deck ready: (%d+) unique districts added')
-                if n then added = tonumber(n) end
-            end
-            check('start ' .. pass .. ' adds 30 uniques', added == 30, 'added=' .. tostring(added))
+            local added = latestUniqueLog()
+            check('start ' .. pass .. ' logs 30 uniques, not 83', added == 30, 'added=' .. tostring(added))
             check('start ' .. pass .. ' leaves no loose district card', looseCount() == 0, 'loose=' .. looseCount())
-            destroyEmptyUniqueDecks()
-            onBtnResetGame({color = 'White', host = true})
-            local rok, rerr = World.flush(40000)
-            check('reset ' .. pass .. ' restores 54 basics and 30 uniques',
-                rok and districtCount() == 54 and uniqueCount() == 30 and #(World.hands().White or {}) == 0,
-                tostring(rerr) .. ' district=' .. districtCount() .. ' unique=' .. uniqueCount())
+            check('start ' .. pass .. ' does not leave Armory loose', not armoryLoose())
+            if pass < 4 then
+                destroyEmptyUniqueDecks()
+                onBtnResetGame({color = 'White', host = true})
+                local rok, rerr = World.flush(40000)
+                check('reset ' .. pass .. ' restores 54 basics and 30 uniques',
+                    rok and districtCount() == 54 and uniqueCount() == 30
+                        and #(World.hands().White or {}) == 0 and #(World.hands().Red or {}) == 0,
+                    tostring(rerr) .. ' district=' .. districtCount() .. ' unique=' .. uniqueCount())
+                check('reset ' .. pass .. ' does not leave Armory loose', not armoryLoose())
+            end
         end
     end
 end
