@@ -144,7 +144,7 @@ local DISTRICT_DATA = {
     ['Quarry']             = {5,'unique'}, ['Museum']         = {4,'unique'},
     ['Imperial Treasury']  = {5,'unique'}, ['Map Room']       = {5,'unique'},
     ['Wishing Well']       = {5,'unique'}, ['Monument']       = {4,'unique'},
-    ['Treasury']           = {5,'unique'}, ['Poor House']     = {4,'unique'},
+    ['Poor House']         = {4,'unique'},
     ['Statue']             = {3,'unique'}, ['Capitol']        = {5,'unique'},
     ['Park']               = {6,'unique'}, ['Haunted Quarter']= {2,'unique'},
     ['Factory']            = {5,'unique'}, ['Necropolis']     = {5,'unique'},
@@ -201,7 +201,7 @@ local ALL_UNIQUE_NAMES = {
     'Keep','Laboratory','Library','Map Room','Monument','Museum',
     'Necropolis','Observatory','Park','Poor House','Quarry','School of Magic',
     'Secret Vault','Smithy','Stables','Statue',"Thieves' Den",'Theater',
-    'Treasury','Wishing Well',
+    'Wishing Well',
 }
 
 -- Build a set from a list for O(1) lookup
@@ -2958,7 +2958,7 @@ function buildUI()
         <Toggle id="uq_Factory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Factory (cost 5, unique): Pay 1 less gold to build other unique districts.">Factory</Toggle>
         <Toggle id="uq_Framework" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Framework (cost 3, unique): When you attempt to build a district, you may destroy Framework to build that district for free.">Framework</Toggle>
+                tooltip="Framework (cost 3, unique): Destroy Framework to build a district for free. This still counts toward your building limit.">Framework</Toggle>
         <Toggle id="uq_Gold_Mine" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Gold Mine (cost 6, unique): When you choose Take Gold, gain 1 extra gold.">Gold Mine</Toggle>
         <Toggle id="uq_Great_Wall" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -2974,7 +2974,7 @@ function buildUI()
         <Toggle id="uq_Laboratory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Laboratory (cost 5, unique): Once per turn, discard a card to gain 2 gold.">Laboratory</Toggle>
         <Toggle id="uq_Library" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Library (cost 6, unique): When drawing cards, keep both instead of one.">Library</Toggle>
+                tooltip="Library (cost 6, unique): When drawing cards, keep all of them. With Observatory, draw 3 and keep all 3.">Library</Toggle>
         <Toggle id="uq_Map_Room" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Map Room (cost 5, unique): Score +1 per district card in your hand at game end.">Map Room</Toggle>
           </VerticalLayout>
@@ -2987,7 +2987,7 @@ function buildUI()
         <Toggle id="uq_Necropolis" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Necropolis (cost 5, unique): Build this for free by destroying one of your own districts.">Necropolis</Toggle>
         <Toggle id="uq_Observatory" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Observatory (cost 4, unique): When drawing cards, draw 3 and keep 1.">Observatory</Toggle>
+                tooltip="Observatory (cost 4, unique): When drawing cards, draw 3 instead of 2. With Library, draw 3 and keep all 3.">Observatory</Toggle>
         <Toggle id="uq_Park" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Park (cost 6, unique): At end of your turn, if hand is empty draw 2 cards.">Park</Toggle>
         <Toggle id="uq_Poor_House" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
@@ -3005,9 +3005,7 @@ function buildUI()
         <Toggle id="uq_Thieves_Den" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Thieves' Den (cost 6, unique): Pay for any district using cards instead of gold (1 card = 1 gold).">Thieves' Den</Toggle>
         <Toggle id="uq_Theater" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Theater (cost 6, unique): Once per round, swap a built district with another player.">Theater</Toggle>
-        <Toggle id="uq_Treasury" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
-                tooltip="Treasury (cost 5, unique): Gain 1 gold whenever you build a district.">Treasury</Toggle>
+                tooltip="Theater (cost 6, unique): After selection, you may exchange a character card with another player.">Theater</Toggle>
         <Toggle id="uq_Wishing_Well" fontSize="9" color="white" preferredHeight="20" flexibleHeight="0" onValueChanged="onUniqueToggle"
                 tooltip="Wishing Well (cost 5, unique): Score +1 per unique district in your city at game end, including the Wishing Well.">Wishing Well</Toggle>
           </VerticalLayout>
@@ -6308,11 +6306,6 @@ function onUniqueDistrictBuilt(color, districtName, cost)
         logTo(color, 'MONUMENT: Counts as 2 districts toward city completion!')
     end
 
-    -- Treasury: gain 1g each time you build another district (tracked in onDistrictBuilt)
-    if districtName == 'Treasury' then
-        logTo(color, 'TREASURY: You will now gain 1g whenever you build a district!')
-    end
-
     -- Poor House reminder
     if districtName == 'Poor House' then
         logTo(color, 'POOR HOUSE: At end of turn, gain 1g if you have 0 gold.')
@@ -6322,14 +6315,7 @@ end
 -- Called from onDistrictBuilt for ALL districts (regular and unique) when a build succeeds
 -- to trigger on-build passive effects
 function applyOnBuildPassives(color, cost, dtype)
-    -- Treasury: gain 1g if already built
-    if hasUnique(color, 'Treasury') then
-        giveGold(color, 1)
-        logTo(color, 'TREASURY: +1g for building a district.')
-    end
-
     -- Poor House triggers at END OF TURN, not immediately after building (see applyEndOfTurnUniques)
-
 end
 
 -- Called from onBtnEnd after all processing, before advancing turn
@@ -6926,6 +6912,15 @@ end
 
 local function isDistrictBuildLegal(color, name, dtype)
     if not name or name == '' or name == 'Secret Vault' then return false end
+    if name == 'Monument' then
+        local physical = 0
+        if G.cityCosts and G.cityCosts[color] then
+            physical = #G.cityCosts[color]
+        elseif G.buildTypes and G.buildTypes[color] then
+            for _, cnt in pairs(G.buildTypes[color]) do physical = physical + (cnt or 0) end
+        end
+        if physical >= 5 then return false end
+    end
     local cityNames = G.cityNames or {}
     local alreadyBuilt = cityNames[color] and cityNames[color][name]
     local hasQuarry = hasUnique(color, 'Quarry')
@@ -7051,9 +7046,10 @@ local function playerHasBuildOption(color)
         if playerHasUsableThievesDenBuild(color, handEntries) then return true end
         if playerHasUsableCardinalBuild(color, handEntries) then return true end
         if playerHasUsableNecropolisBuild(color, handEntries) then return true end
+        -- Framework replaces gold payment; it still uses a remaining build.
+        if playerHasUsableFrameworkBuild(color, handEntries) then return true end
     end
 
-    if playerHasUsableFrameworkBuild(color, handEntries) then return true end
     return false
 end
 
@@ -7582,15 +7578,19 @@ function onBtnDraw(player)
     if deck then
         local hasLib = hasUnique and hasUnique(player.color,'Library')
         local hasObs = hasUnique and hasUnique(player.color,'Observatory')
+        local drawCount = hasObs and 3 or 2
+        deck.deal(drawCount, player.color)
         if hasLib then
-            deck.deal(2, player.color)
-            logTo(player.color, 'LIBRARY: Drew 2 cards — keep ALL of them!')
+            -- Library keeps every drawn card; Observatory still raises the draw to 3.
+            if hasObs then
+                logTo(player.color, 'LIBRARY + OBSERVATORY: Drew 3 cards — keep ALL of them!')
+            else
+                logTo(player.color, 'LIBRARY: Drew 2 cards — keep ALL of them!')
+            end
         elseif hasObs then
-            deck.deal(3, player.color)
             G.mustDiscard = 2   -- must return 2 of the 3 drawn cards
             logTo(player.color, 'OBSERVATORY: Drew 3 cards — keep 1. You MUST drag the 2 unwanted cards face-down onto the district deck before ending your turn.')
         else
-            deck.deal(2, player.color)
             G.mustDiscard = 1   -- player must return 1 card to deck before ending turn
             logTo(player.color, 'Drew 2 cards — keep 1. You MUST drag the unwanted card face-down onto the district deck before you can end your turn.')
             printToAll('📋  '..player.color..' is choosing 1 of 2 drawn cards — please wait.',{0.8,0.8,1.0})
@@ -8660,20 +8660,6 @@ function handleRankPick(player, rank)
             -- Build was rejected (shouldn't happen but flip the card back if so)
             local dropObj = pending and obj(pending.guid)
             if dropObj then dropObj.flip() end
-        else
-            -- Necropolis is worth its face value (5 pts) for scoring even though built for free
-            local nVal = (DISTRICT_DATA['Necropolis'] or {5})[1] or 5
-            G.cityScore[color] = (G.cityScore[color] or 0) + nVal
-            -- Fix cityCosts: replace the 0 that onDistrictBuilt recorded with the face value
-            -- (important for Basilica odd-cost scoring)
-            if G.cityCosts and G.cityCosts[color] then
-                for i = #G.cityCosts[color], 1, -1 do
-                    if G.cityCosts[color][i] == 0 then
-                        G.cityCosts[color][i] = nVal
-                        break
-                    end
-                end
-            end
         end
         logTo(color,'NECROPOLIS: Sacrificed '..distName..'. Necropolis placed for free! (+' ..(DISTRICT_DATA['Necropolis'] or {5})[1]..' pts)')
         printToAll('💀 '..color..' (Necropolis): sacrificed '..distName..' to build Necropolis!',{0.7,0.4,1.0})
@@ -8714,16 +8700,6 @@ function handleRankPick(player, rank)
                 return
             end
 
-            local faceValue = pending.faceValue or ((DISTRICT_DATA[pending.dname] or {pending.cost})[1] or pending.cost or 0)
-            G.cityScore[color] = (G.cityScore[color] or 0) + faceValue
-            if G.cityCosts and G.cityCosts[color] then
-                for i = #G.cityCosts[color], 1, -1 do
-                    if G.cityCosts[color][i] == 0 then
-                        G.cityCosts[color][i] = faceValue
-                        break
-                    end
-                end
-            end
             announceScoreChange(color, (G.cityScore[color] or 0) - prevFrameworkScore, 'built '..pending.dname..' using Framework')
             logTo(color,'FRAMEWORK: Destroyed Framework to build '..pending.dname..' for free.')
             printToAll('🧱 '..color..' destroyed Framework to build '..pending.dname..' for free!',{0.8,0.6,1.0})
@@ -9901,9 +9877,13 @@ function handleRankPick(player, rank)
             -- Property tax
             chargeTax(color)
 
-            -- City state updates
+            -- City state updates. Score the printed face value, not Factory-discounted gold.
+            local faceValue = cost
+            if distName and distName ~= '' and DISTRICT_DATA[distName] then
+                faceValue = DISTRICT_DATA[distName][1]
+            end
             addCityCompletion(color, distName)
-            G.cityScore[color] = (G.cityScore[color] or 0) + cost
+            G.cityScore[color] = (G.cityScore[color] or 0) + faceValue
             G.cityTypes[color] = G.cityTypes[color] or {}
             G.cityTypes[color][dtype] = true
             G.cityNames[color] = G.cityNames[color] or {}
@@ -9913,14 +9893,14 @@ function handleRankPick(player, rank)
             G.buildTypes[color] = G.buildTypes[color] or {}
             G.buildTypes[color][dtype] = (G.buildTypes[color][dtype] or 0) + 1
             G.cityCosts[color] = G.cityCosts[color] or {}
-            table.insert(G.cityCosts[color], cost)
+            table.insert(G.cityCosts[color], faceValue)
 
             -- Unique district effects
             if dtype == 'unique' and distName ~= '' then
                 onUniqueDistrictBuilt(color, distName, cost)
             end
 
-            -- On-build passives (Treasury, Poor House, etc.)
+            -- On-build passives (Poor House, etc.)
             applyOnBuildPassives(color, cost, dtype)
 
             updateGoldUI()
@@ -11093,9 +11073,19 @@ function onDistrictBuilt(districtData)
         return false
     end
 
-    -- Apply Quarry / Factory cost reductions for unique districts.
-    -- Framework can bypass the gold payment entirely for the resumed free build.
-    if G.frameworkMode then
+    -- Printed face value is used for cityScore / cityCosts / Basilica.
+    -- Always start from the card's printed cost so humans, bots, and resumed
+    -- Framework/Thieves' Den builds share one Factory discount path.
+    local printedCost = cost
+    local builtName = districtData.districtName or ''
+    if builtName ~= '' and DISTRICT_DATA[builtName] then
+        printedCost = DISTRICT_DATA[builtName][1]
+        cost = printedCost
+    end
+
+    -- Apply Factory cost reductions for unique districts.
+    -- Framework and Necropolis sacrifice bypass the gold payment entirely.
+    if G.frameworkMode or G.necropolisMode then
         cost = 0
     elseif dtype == 'unique' then
         cost = adjustedBuildCost(color, dtype, cost)
@@ -11103,7 +11093,7 @@ function onDistrictBuilt(districtData)
 
     -- Thieves' Den discount: player discarded cards to reduce the GOLD PAID,
     -- but the district still scores its full face value.
-    local scoreValue = cost   -- face value used for cityScore / cityCosts
+    local scoreValue = printedCost   -- face value used for cityScore / cityCosts
     if (G.thievesDenDiscount or 0) > 0 then
         local disc = G.thievesDenDiscount
         cost = math.max(0, cost - disc)   -- reduced gold payment only
@@ -11127,9 +11117,25 @@ function onDistrictBuilt(districtData)
         end
     end
 
+    -- Monument cannot be built if the city already has 5 or more districts.
+    if distName == 'Monument' then
+        local physical = 0
+        if G.cityCosts and G.cityCosts[color] then
+            physical = #G.cityCosts[color]
+        elseif G.buildTypes and G.buildTypes[color] then
+            for _, cnt in pairs(G.buildTypes[color]) do physical = physical + (cnt or 0) end
+        end
+        if physical >= 5 then
+            logTo(color, 'MONUMENT: You cannot build the Monument if you already have 5 or more districts.')
+            return false
+        end
+    end
+
     if color == G.currentColor and districtData.droppedGuid and distName ~= ''
        and hasUnique(color,'Framework') and not G.frameworkMode and not G.frameworkResume
-       and not G.frameworkPendingBuild and distName ~= 'Necropolis' then
+       and not G.frameworkPendingBuild and distName ~= 'Necropolis'
+       and ((G.buildCount or 0) < (G.buildLimit or 1) or distName == 'Stables'
+            or (G.currentChar == GUID.wizard and (G.wizardFreeBuilds or 0) > 0)) then
         local canPayNormally = (G.gold[color] or 0) >= cost
         local faceValue = (DISTRICT_DATA[distName] and DISTRICT_DATA[distName][1]) or cost
         G.frameworkPendingBuild = {
@@ -11198,13 +11204,11 @@ function onDistrictBuilt(districtData)
         return false
     end
 
-    -- Build limit: Wizard gets 1 free build (doesn't count toward limit), then normal limit applies
+    -- Build limit: Wizard gets 1 free build (doesn't count toward limit), then normal limit applies.
+    -- Framework only replaces the gold payment; the build still counts toward the limit.
     local buildCountBeforeAttempt = G.buildCount or 0
     local isFree = false
-    if G.frameworkMode then
-        isFree = true
-        logTo(color, 'FRAMEWORK: Free build does not count toward your build limit.')
-    elseif color == G.currentColor and G.currentChar == GUID.wizard
+    if color == G.currentColor and G.currentChar == GUID.wizard
        and (G.wizardFreeBuilds or 0) > 0 then
         isFree = true
         G.wizardFreeBuilds = G.wizardFreeBuilds - 1
@@ -11329,7 +11333,7 @@ function onDistrictBuilt(districtData)
         onUniqueDistrictBuilt(color, distName, cost)
     end
 
-    -- On-build passives (Treasury, Poor House) — run AFTER uniqueBuilt is updated
+    -- On-build passives (Poor House) — run AFTER uniqueBuilt is updated
     if color == G.currentColor then
         applyOnBuildPassives(color, cost, dtype)
     end
@@ -12728,9 +12732,8 @@ function BOT.scoreGather(color)
     local hasQuarry = hasUnique and hasUnique(color, 'Quarry')
     for _, card in ipairs(hand) do
         local dup = G.cityNames[color] and G.cityNames[color][card.name]
-        if card.name ~= 'Secret Vault'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
-           and (not dup or hasQuarry) then
+        if card.name ~= 'Secret Vault' and (not dup or hasQuarry)
+           and (card.name ~= 'Monument' or isDistrictBuildLegal(color, card.name, card.dtype)) then
             local cost = card.cost
             if card.dtype == 'unique' and adjustedBuildCost then
                 cost = adjustedBuildCost(color, card.dtype, cost)
@@ -13491,7 +13494,7 @@ local function botCountFollowupBuilds(color, hand, chosenCard, goldLeft, buildsL
         if not sameObject
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and not duplicateBlocked
            and traderBuildAllowed then
             local cost = card.cost
@@ -13544,7 +13547,7 @@ local function botPickBuild(color, extraGold)
         local duplicateAllowed = hasQuarry
         local traderBuildAllowed = (not traderLockedToTrade) or card.dtype == 'trade'
         if card.name ~= 'Secret Vault'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local cost = card.cost
@@ -13651,7 +13654,7 @@ local function botPickCardinalBorrowBuild(color, extraGold)
         local duplicateAllowed = hasQuarry
         if card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not alreadyBuilt or duplicateAllowed) then
             local cost = card.cost
             if card.dtype == 'unique' then
@@ -13723,7 +13726,8 @@ local function botPickFrameworkBuild(color)
     if not hasUnique(color, 'Framework') then return nil end
     if G.frameworkMode or G.frameworkResume or G.frameworkPendingBuild then return nil end
     if (G.buildLimit or 0) <= 0 then return nil end
-    if (G.buildCount or 0) < (G.buildLimit or 0) then return nil end
+    -- Framework is a payment method, not an extra build beyond the limit.
+    if (G.buildCount or 0) >= (G.buildLimit or 0) then return nil end
 
     local hand = botGetHand(color)
     local best = nil
@@ -13734,7 +13738,7 @@ local function botPickFrameworkBuild(color)
         if card.cost >= 4
            and card.name ~= 'Necropolis'
            and card.name ~= 'Secret Vault'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not alreadyBuilt or duplicateAllowed) then
             if not best or card.cost > best.faceValue then
                 best = {
@@ -13792,7 +13796,7 @@ local function botPickPreAbilityIncomeBuild(color)
         if card.dtype == boostType
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local cost = card.cost
@@ -13848,7 +13852,7 @@ local function botPickPreAbilityIncomeBuild(color)
         if card.name ~= candidate.name
            and card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not alreadyBuilt or duplicateAllowed)
            and traderBuildAllowed then
             local otherCost = card.cost
@@ -14202,16 +14206,6 @@ local function botExecuteBuild(color, build, onDone)
             end
 
             if result and build.useFramework then
-                local faceValue = build.faceValue or ((DISTRICT_DATA[build.name] or {0})[1] or 0)
-                G.cityScore[color] = (G.cityScore[color] or 0) + faceValue
-                if G.cityCosts and G.cityCosts[color] then
-                    for i = #G.cityCosts[color], 1, -1 do
-                        if G.cityCosts[color][i] == 0 then
-                            G.cityCosts[color][i] = faceValue
-                            break
-                        end
-                    end
-                end
                 announceScoreChange(color, (G.cityScore[color] or 0) - (prevFrameworkScore or 0), 'built '..build.name..' using Framework')
                 printToAll('🧱 '..color..' (Bot/Framework) destroyed Framework to build '..build.name..' for free!',{0.8,0.6,1.0})
                 logTo(color, '[BOT] Framework built '..build.name..' for free.')
@@ -14350,10 +14344,12 @@ local function botBuildAndEnd(color)
 
     local build = nil
     local buildLimitReached = (G.buildLimit or 0) > 0 and (G.buildCount or 0) >= (G.buildLimit or 0)
-    if buildLimitReached then
-        build = botPickFrameworkBuild(color)
-    else
+    if not buildLimitReached then
         build = botPickAnyBuild(color, 0)
+        if not build then
+            -- Framework can pay for a remaining legal build the bot cannot afford.
+            build = botPickFrameworkBuild(color)
+        end
     end
     if build then
         executeBuild(build)
@@ -14425,7 +14421,7 @@ local function botBuildGapStats(color)
         local traderBuildAllowed = (not traderLockedToTrade) or card.dtype == 'trade'
         if card.name ~= 'Secret Vault'
            and card.name ~= 'Necropolis'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and traderBuildAllowed
            and (not duplicate or hasQuarry) then
             local cost = card.cost
@@ -14451,7 +14447,7 @@ local function botEstimateBuildValue(color, extraGold)
         local cost = card.cost
         if card.dtype == 'unique' then cost = adjustedBuildCost(color, card.dtype, cost) end
         if card.name ~= 'Secret Vault'
-           and not (card.name == 'Monument' and monumentBlockedForCity and monumentBlockedForCity(color))
+           and isDistrictBuildLegal(color, card.name, card.dtype)
            and (not duplicate or hasQuarry)
            and cost <= gold and cost > best then
             best = cost
@@ -16457,7 +16453,11 @@ function botDoTurn(color)
                 applyGatherPassives(color, 'gold')
                 Wait.time(function() botBuildAndEnd(color) end, 0.5)
             end
-            logTo(color, '[BOT] Drew cards.')
+            if hasUnique(color, 'Library') and hasUnique(color, 'Observatory') then
+                logTo(color, '[BOT] LIBRARY + OBSERVATORY: Drew 3 cards and kept all of them.')
+            else
+                logTo(color, '[BOT] Drew cards.')
+            end
         end
         end)  -- end botUseUniqueAbilities callback
     end
