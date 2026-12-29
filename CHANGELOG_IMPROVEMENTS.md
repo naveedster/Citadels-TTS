@@ -288,3 +288,7 @@
   buttons highlight the current layout/theme. Headers no longer duplicate the
   timer. Pill offset is `384, -86`. Dynamic button colors stay theme-local.
   Setup Hub and its minimized tab are draggable.
+- **Compact ribbon:** Top Command Ribbon is a ~600 px top-center bar at y `-86`.
+  The bar shows phase, character, timer, gold/cards, and primary turn actions.
+  Abilities, uniques, targeting, scoreboard, and tools live in a drawer sized to
+  its contents. The bar is draggable.

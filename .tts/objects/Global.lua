@@ -1879,42 +1879,46 @@ end
 function HUD.buildRibbonXml(prefix, theme)
     local pal = HUD.palette(theme)
     local x = function(id) return HUD.xid(prefix, id) end
+    local tc = pal.textColor or '#FFFFFF'
     return table.concat({
         '<!-- Top Command Ribbon (', theme, ') -->',
-        '<Panel id="', x('ribbonPanel'), '" height="52" anchorMin="0 1" anchorMax="1 1" pivot="0.5 1" offsetMin="170 -120" offsetMax="-300 -68" color="', pal.header, '">',
-        '<HorizontalLayout spacing="6" padding="8 6 8 6" childForceExpandHeight="false" childForceExpandWidth="false">',
-        '<Text fontSize="12" fontStyle="Bold" color="', pal.gold, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft">⚜ CITADELS</Text>',
-        '<Text id="', x('txtPhase'), '" fontSize="11" color="', pal.phase, '" preferredWidth="110" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">Phase: SETUP</Text>',
-        '<Text id="', x('txtRound'), '" fontSize="11" color="', pal.muted, '" preferredWidth="78" flexibleWidth="0" alignment="MiddleCenter">Round: —</Text>',
-        '<Text id="', x('txtCrown'), '" fontSize="11" color="', pal.crown, '" preferredWidth="90" flexibleWidth="0" alignment="MiddleCenter">Crown: —</Text>',
-        '<Text id="', x('txtTurn'), '" fontSize="11" color="', pal.turn, '" preferredWidth="150" flexibleWidth="1" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">—</Text>',
-        '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="88" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0" active="false">⏱ —</Text>',
-        '<Text id="', x('txtHdrInfo'), '" fontSize="11" color="', pal.accent, '" preferredWidth="90" flexibleWidth="0" alignment="MiddleCenter">SETUP</Text>',
-        '<Button id="', x('btnStart'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnPrimary, '" preferredWidth="110" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶ Start</Button>',
-        '<Button id="', x('btnReady'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredWidth="120" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="✔ Ready" tooltip="Confirm your character selection."></Button>',
-        '<Button id="', x('btnGold'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnGold, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold">Gold</Button>',
-        '<Button id="', x('btnDraw'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw cards">Draw</Button>',
-        '<Button id="', x('btnAbility'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnAbility, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility" active="false" text="Ability" tooltip="Use ability" />',
-        '<Button id="', x('btnAbility2'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnAbility, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility2" active="false" text="Ability 2" tooltip="Second ability" />',
-        '<Button id="', x('btnUniqueAbility'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUniqueAbility" active="false" text="Smithy" tooltip="Smithy" />',
-        '<Button id="', x('btnDistrictLab'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictLab" active="false" text="Lab" tooltip="Laboratory" />',
-        '<Button id="', x('btnDistrictMuseum'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictMuseum" active="false" text="Museum" tooltip="Museum" />',
-        '<Button id="', x('btnDistrictArmory'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredWidth="78" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictArmory" active="false" text="Armory" tooltip="Armory" />',
-        '<Button id="', x('btnEnd'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredWidth="88" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn">End</Button>',
-        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="70" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide scoreboard, bots, and tools (only for you).">More ▾</Button>',
-        '<Button id="', x('btnUiOpen'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="36" preferredHeight="36" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
+        '<Panel id="', x('ribbonPanel'), '" width="600" height="40" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('ribbonBar'), '" rectAlignment="UpperCenter" width="600" height="40" color="', pal.header, '" tooltip="Drag this bar to move the Citadels ribbon.">',
+        '<HorizontalLayout spacing="4" padding="6 4 6 4" childForceExpandHeight="false" childForceExpandWidth="false">',
+        '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" preferredWidth="108" flexibleWidth="0" alignment="MiddleLeft">SETUP</Text>',
+        '<Text id="', x('txtTurn'), '" fontSize="10" color="', pal.turn, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft" preferredHeight="32" flexibleHeight="0">—</Text>',
+        '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="48" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0" active="false">⏱ —</Text>',
+        '<Text id="', x('txtRibbonGold'), '" fontSize="10" color="', pal.gold, '" preferredWidth="72" flexibleWidth="0" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">—</Text>',
+        '<Button id="', x('btnStart'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnPrimary, '" preferredWidth="52" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶ Start</Button>',
+        '<Button id="', x('btnReady'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="54" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnReady" active="false" text="✔ Ready" tooltip="Confirm your character selection."></Button>',
+        '<Button id="', x('btnGold'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnGold, '" preferredWidth="50" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn.">💰 Gold</Button>',
+        '<Button id="', x('btnDraw'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="52" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw district cards, keep some, return the rest.">🃏 Draw</Button>',
+        '<Button id="', x('btnEnd'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDanger, '" preferredWidth="46" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn.">⏭ End</Button>',
+        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide abilities, scoreboard, bots, and tools (only for you).">▾</Button>',
+        '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
-        '<Panel id="', x('ribbonTarget'), '" width="360" height="156" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -128" color="', pal.body, '">',
-        '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
-        HUD.xmlTargeting(prefix, pal),
-        '</VerticalLayout></Panel>',
-        '<Panel id="', x('ribbonDrawer'), '" width="420" height="520" anchorMin="0 1" anchorMax="0 1" pivot="0 1" offsetXY="170 -128" color="', pal.body, '">',
+        '<Panel id="', x('ribbonDrawer'), '" rectAlignment="UpperCenter" offsetXY="0 -42" width="600" height="220" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
+        '<Text id="', x('txtPhase'), '" fontSize="11" color="', pal.phase, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Phase: SETUP</Text>',
+        '<HorizontalLayout id="', x('hudRowRoundCrown'), '" spacing="4" preferredHeight="16" flexibleHeight="0">',
+        '<Text id="', x('txtRound'), '" fontSize="10" color="', pal.muted, '" alignment="MiddleCenter">Round: —</Text>',
+        '<Text id="', x('txtCrown'), '" fontSize="10" color="', pal.crown, '" alignment="MiddleCenter">Crown: —</Text>',
+        '</HorizontalLayout>',
         '<Text id="', x('txtMode'), '" fontSize="10" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Mode: —</Text>',
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
-        '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
-        HUD.xmlTools(prefix, pal),
+        '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
+        '<Button id="', x('btnAbility'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnAbility, '" preferredHeight="28" flexibleHeight="0" onClick="onBtnAbility" active="false" text="✨ Ability" tooltip="Use your character ability." />',
+        '<Button id="', x('btnAbility2'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnAbility, '" preferredHeight="28" flexibleHeight="0" onClick="onBtnAbility2" active="false" text="✨ Ability 2" tooltip="Use your second ability option." />',
+        '<Button id="', x('btnUniqueAbility'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnUniqueAbility" active="false" text="🔨 Smithy" tooltip="Smithy" />',
+        '<Button id="', x('btnDistrictLab'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictLab" active="false" text="🧪 Lab" tooltip="Laboratory" />',
+        '<Button id="', x('btnDistrictMuseum'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictMuseum" active="false" text="🏛 Museum" tooltip="Museum" />',
+        '<Button id="', x('btnDistrictArmory'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictArmory" active="false" text="💥 Armory" tooltip="Armory" />',
+        '<Panel id="', x('ribbonTarget'), '" color="#00000000" preferredHeight="156" flexibleHeight="0">',
+        '<VerticalLayout spacing="3" padding="2 2 2 2" childAlignment="UpperCenter" childForceExpandHeight="false">',
+        HUD.xmlTargeting(prefix, pal),
         '</VerticalLayout></Panel>',
+        HUD.xmlTools(prefix, pal),
+        '</VerticalLayout></Panel></Panel>',
     })
 end
 
@@ -2078,11 +2082,11 @@ function hudApply()
                 playerTargeting = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower() ~= 'false'
             end)
             pcall(function()
-                UI.setAttribute(HUD.xid(variant.prefix, 'ribbonTarget'), 'height', playerTargeting and '250' or '156')
+                UI.setAttribute(HUD.xid(variant.prefix, 'ribbonTarget'), 'preferredHeight', playerTargeting and '242' or '154')
             end)
             HUD.setVis(HUD.xid(variant.prefix, 'ribbonDrawer'), HUD.colorsWhere(function(c)
                 local p = HUD.prefOf(c)
-                return p.layout == 'ribbon' and p.theme == variant.theme and HUD.ribbonDrawer[c]
+                return p.layout == 'ribbon' and p.theme == variant.theme and (HUD.ribbonDrawer[c] or targeting)
             end))
         elseif variant.layout == 'pill' then
             HUD.setVis(HUD.xid(variant.prefix, 'pillDetails'), HUD.colorsWhere(function(c)
@@ -2102,6 +2106,8 @@ function hudApply()
         HUD.refreshBodyHeightForPrefix('md_')
     end
     if HUD.refreshPillDock then HUD.refreshPillDock() end
+    if HUD.refreshRibbonDrawer then HUD.refreshRibbonDrawer() end
+    if HUD.refreshRibbonCompact then HUD.refreshRibbonCompact() end
 end
 
 function HUD.refreshPillDock()
@@ -2163,6 +2169,77 @@ function HUD.refreshPillDock()
         pcall(function() UI.setAttribute('pl_pillDock', 'height', tostring(h)) end)
         pcall(function() UI.setAttribute('plmd_pillDock', 'height', tostring(h)) end)
     end
+end
+
+function HUD.refreshRibbonCompact()
+    local line = '—'
+    local g = G or {}
+    local who = g.currentColor
+    if (not who or who == '') and g.selectionOrder and g.selectionStep then
+        who = g.selectionOrder[g.selectionStep]
+    end
+    if who and g.gold then
+        line = tostring(g.gold[who] or 0) .. 'g · ' .. tostring((g.citySize and g.citySize[who]) or 0) .. 'd'
+    end
+    pcall(function() UI.setAttribute('rb_txtRibbonGold', 'text', line) end)
+    pcall(function() UI.setAttribute('rbmd_txtRibbonGold', 'text', line) end)
+    pcall(function() UI.setValue('rb_txtRibbonGold', line) end)
+    pcall(function() UI.setValue('rbmd_txtRibbonGold', line) end)
+end
+
+function HUD.refreshRibbonDrawer()
+    local goldH = 20
+    pcall(function()
+        goldH = tonumber(UI.getAttribute('txtGold', 'preferredHeight')) or 20
+    end)
+    local h = 16 + 16 + 3 + 16 + 3 + goldH + 3 + 32
+    local extras = {
+        { 'btnAbility', 28 }, { 'btnAbility2', 28 }, { 'btnUniqueAbility', 26 },
+        { 'btnDistrictLab', 26 }, { 'btnDistrictMuseum', 26 }, { 'btnDistrictArmory', 26 },
+    }
+    for _, row in ipairs(extras) do
+        local on = false
+        pcall(function()
+            local a = tostring(UI.getAttribute(row[1], 'active') or 'false'):lower()
+            on = (a ~= 'false' and a ~= '0' and a ~= '')
+        end)
+        if on then h = h + row[2] + 3 end
+    end
+    local targetingRank, targetingPlayer = false, false
+    pcall(function()
+        local a = tostring(UI.getAttribute('pnlTarget', 'active') or 'false'):lower()
+        targetingRank = (a ~= 'false' and a ~= '0' and a ~= '')
+    end)
+    pcall(function()
+        local a = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower()
+        targetingPlayer = (a ~= 'false' and a ~= '0' and a ~= '')
+    end)
+    if targetingRank then h = h + 157 end
+    if targetingPlayer then h = h + 245 end
+    h = h + 43 + 3 + 64 + 3 + 26
+    local botsOpen = false
+    pcall(function()
+        local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
+        botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
+    end)
+    if botsOpen then h = h + 96 end
+    if HUD.ribbonDrawerHeight ~= h then
+        HUD.ribbonDrawerHeight = h
+        pcall(function() UI.setAttribute('rb_ribbonDrawer', 'height', tostring(h)) end)
+        pcall(function() UI.setAttribute('rbmd_ribbonDrawer', 'height', tostring(h)) end)
+    end
+    local drawerOpen = targetingRank or targetingPlayer
+    if not drawerOpen then
+        for _, c in ipairs(HUD.COLORS) do
+            if HUD.ribbonDrawer[c] and HUD.prefOf(c).layout == 'ribbon' then
+                drawerOpen = true
+                break
+            end
+        end
+    end
+    local panelH = 40 + (drawerOpen and (h + 4) or 0)
+    pcall(function() UI.setAttribute('rb_ribbonPanel', 'height', tostring(panelH)) end)
+    pcall(function() UI.setAttribute('rbmd_ribbonPanel', 'height', tostring(panelH)) end)
 end
 
 function hudRefreshPickerButtons(color)
@@ -11707,6 +11784,8 @@ function hudRefreshBodyHeight()
     HUD.refreshBodyHeightForPrefix('')
     HUD.refreshBodyHeightForPrefix('md_')
     if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
+    if HUD.refreshRibbonDrawer then pcall(HUD.refreshRibbonDrawer) end
+    if HUD.refreshRibbonCompact then pcall(HUD.refreshRibbonCompact) end
 end
 
 -- Coalesce bursts of btn() calls into one measurement next frame. A slow

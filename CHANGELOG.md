@@ -8,7 +8,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 
 - **Unified Setup Hub** — Character Setup and Unique Districts now share one left-side panel with `Characters` | `Unique Districts` tabs. Unique-district buttons keep a fixed height (`preferredHeight` + `flexibleHeight="0"`) so they no longer stretch. The hub hides when the game starts and comes back on Reset Table / Play Again. Start Game is also on the hub footer.
 - **Per-player UI picker** — each seated player can choose a HUD layout and visual theme without changing anyone else's view (`visibility` + a Lua preferences table). A compact picker appears on load / seat; every layout has a `UI` button to reopen it.
-- **Three synced HUD layouts** sharing the existing state-update pipeline: Floating Card (default, ~270 px, draggable, collapsible), Top Command Ribbon (below the TTS toolbar, sides of the table left open), and Minimalist Pill + contextual dock.
+- **Three synced HUD layouts** sharing the existing state-update pipeline: Floating Card (default, ~270 px, draggable, collapsible), Top Command Ribbon (compact ~600 px bar under the TTS toolbar, with a drop-down drawer), and Minimalist Pill + contextual dock.
 - **Two visual themes**, switchable per player: Medieval Thematic (dark oak, parchment, antique gold `#C8A45D`) and Modern Dark (slate). No external image URLs.
 - Targeting prompts that used to share the duplicate id `txtTargetPrompt` now use `txtTargetPrompt` (rank) and `txtTargetPromptPlayer` (player/district), kept in sync by the HUD pipeline.
 - Main-chunk locals stay under the Lua 5.2 limit of 200 (new HUD state lives on the global `HUD` table).
@@ -16,6 +16,7 @@ Script synced from the live TTS Script Builder (`.tts/bundled/Global.lua` = `.tt
 - **Follow-up playtest:** `onBtnReady` ignores a click after the last character is chosen, when `G.selectionOrder[G.selectionStep]` is already nil. Ribbon rank targeting wraps the 3 button rows and Cancel instead of leaving empty space under the grid.
 - **Soak-test fixes:** Game Over and Reset Table hide unique-district and turn-action buttons. Start Game is blocked while a reset is in progress, and the reset finalizer no longer re-enables Start after a new game has begun. The Minimalist Pill starts to the right of the Setup Hub so it no longer covers the hub tabs.
 - **Layout-switch fixes:** Card body height is measured per theme prefix. Debug / Auto End / Turn Timer / in-game bot toggles sync `isOn` across all HUD copies. Pill details height follows gold lines and Manage Bots. Game Over hides targeting and the countdown. UI picker buttons highlight the current layout and theme. Ribbon/Pill headers keep `PHASE · Player` and leave the countdown on `txtTurnTimer`. Pill top offset is `-86`. Dynamic button colors stay on each variant's theme. Setup Hub and its minimized tab are draggable.
+- **Compact ribbon:** the Top Command Ribbon is a short top-center bar (~600 px) with phase, character, timer, gold/cards, and the primary turn actions. Abilities, uniques, targeting, scoreboard, and tools live in a dynamically sized drawer. The bar is draggable.
 
 ## Unreleased (main) — Reset Table crash fix
 
