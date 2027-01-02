@@ -29,8 +29,8 @@
 -- ============================================================
 
 -- Bump BUILD_ID on every pull request. Shown in the Setup Hub, UI picker, and load log.
-BUILD_ID = '2027-01-02.3'
-BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random crown, Marshal picker'
+BUILD_ID = '2027-01-02.4'
+BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random crown, Marshal picker, rank-8 buttons'
 
 -- ------------------------------------------------------------
 --  GUIDs
@@ -7495,6 +7495,21 @@ function refreshCharacterAbilityButtons(color)
         end
         btn('btnAbility', canIncome)
         btn('btnAbility2', canRichest)
+    elseif guid == GUID.warlord or guid == GUID.diplomat or guid == GUID.marshal then
+        -- Rank 8: targeting and military income are independent, either order.
+        local labels = ABILITY_LABEL[guid] or {}
+        local a1, a2
+        if guid == GUID.marshal then
+            a1 = not G.abilityUsed; a2 = not G.seizeUsed
+        elseif guid == GUID.warlord then
+            a1 = not G.abilityUsed; a2 = not G.warlordIncomeUsed
+        else
+            a1 = not G.abilityUsed; a2 = not G.diplomatIncomeUsed
+        end
+        if labels[1] and labels[1] ~= '' then UI.setAttribute('btnAbility', 'text', '✨  '..labels[1]) end
+        if labels[2] and labels[2] ~= '' then UI.setAttribute('btnAbility2', 'text', '✨  '..labels[2]) end
+        btn('btnAbility', a1 and true or false)
+        btn('btnAbility2', a2 and true or false)
     end
 end
 
@@ -8640,6 +8655,13 @@ function hideTargetPanels()
     UI.setAttribute('pnlTargetPlayer', 'active', 'false')
     setTargetPlayerPanelLayout('compact', 4)
     G.targeting = nil
+    -- Bring back any unused rank-8 ability (e.g. Marshal income after a seize)
+    -- before the auto-end check looks at which buttons are live.
+    local cg = G.currentChar
+    if G.phase == 'TURN' and G.currentColor and not isBot(G.currentColor)
+       and (cg == GUID.warlord or cg == GUID.diplomat or cg == GUID.marshal) then
+        pcall(refreshCharacterAbilityButtons, G.currentColor)
+    end
     if HUD.syncTargetingHud then HUD.syncTargetingHud() end
     scheduleAutoEndTurnCheck(G.currentColor, 0.1)
 end
