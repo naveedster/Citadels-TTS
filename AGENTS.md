@@ -1,5 +1,7 @@
 # AGENTS.md — Citadels TTS
 
+> **Start with `HANDOFF.md`** for the current state, the owner's workflow rules, the TTS push steps and Workshop publishing.
+
 Practical checklist for anyone editing this Tabletop Simulator mod. The live script is MoonSharp Lua 5.2 in a single file. Read this before changing `.tts/bundled/Global.lua`.
 
 ## Script layout

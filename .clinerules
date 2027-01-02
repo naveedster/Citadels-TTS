@@ -1,0 +1,1 @@
+Read HANDOFF.md first, then AGENTS.md, and follow both. Global.lua is huge: use grep/sed to read small ranges only, never the whole file.
