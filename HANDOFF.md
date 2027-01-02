@@ -16,8 +16,8 @@ Global.lua is far bigger than your context window. **Never read the whole file.*
 
 ## Current state (2027-01-02)
 
-- `main` = commit `393c06b` (PRs #6–#15 merged 2026-12-29). **Main has NOT been published to the Workshop yet.**
-- Open **PR #17**, branch `cursor/hud-perf-ribbon-abilities-b40c`. It's the current work, build label `2027-01-02.4` (see `BUILD_ID` near line 32). It contains:
+- `main` = commit `5c6eab2` — **PR #17 merged** (HUD perf, ribbon abilities, Abbot/Marshal fixes, rank-8 dual abilities), build label `2027-01-02.4` (see `BUILD_ID` near line 32). Pushed to GitHub; the live table runs this build. **Workshop publish is in progress**: the owner was walking through Modding → Workshop Upload (update item 2186767639) as of this commit. Confirm with him that the upload finished before calling it published.
+- PR #17 branch `cursor/hud-perf-ribbon-abilities-b40c` is merged; future work branches from `main`. The old build contents were:
   - The 0.5 s HUD poll removed (it was killing frame rate).
   - Ability buttons on the ribbon bar with a popup to pick targets.
   - Abbot fixes, with income as any mix of gold or cards.
@@ -27,7 +27,6 @@ Global.lua is far bigger than your context window. **Never read the whole file.*
   - A random player gets the first crown.
   - The Marshal picker only shows players with something he can seize and afford.
   - Rank 8 (Warlord, Diplomat, Marshal) can use both abilities in either order.
-- PR #17 is being playtested by the owner. **Do not merge it without his OK.**
 - Bump `BUILD_ID` / `BUILD_LABEL` every time you push a new build, so the owner can see in chat which build his table runs.
 
 ## Workflow rules the owner set (follow them)
@@ -89,7 +88,6 @@ git push                       # needs GitHub login (see below)
 
 ## Open items
 
-- PR #17 is waiting on the owner's playtest and merge approval.
-- After the merge, publish to the Workshop, only with his OK.
+- Confirm the Workshop upload of build `2027-01-02.4` (item 2186767639) completed; then mark this published in HANDOFF.
 - The owner still has to choose table art, minimalist or thematic.
 - Owner feedback is usually about small UI or rules details. Fix it, bump the build, lint, commit, and push to TTS when he says "push".
