@@ -383,6 +383,76 @@ G.uniqueBuilt.Red = { ['School of Magic'] = true }
 onBtnAbility({ color = 'Red' })
 check('Cardinal still draws, no income combination picker', G.targeting ~= 'abbot_income' and G.cardinalIncomeUsed == true)
 
+-- Cancel must not consume targeting abilities.
+local cancelCases = {
+    { name = 'Assassin', guid = GUID.assassin, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Witch', guid = GUID.witch, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Magistrate', guid = GUID.magistrate, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Thief', guid = GUID.thief, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Spy', guid = GUID.spy, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Blackmailer', guid = GUID.blackmailer, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Magician', guid = GUID.magician, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Wizard', guid = GUID.wizard, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Emperor', guid = GUID.emperor, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Warlord', guid = GUID.warlord, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Diplomat', guid = GUID.diplomat, button = 'ability', flag = 'abilityUsed' },
+    { name = 'Marshal', guid = GUID.marshal, button = 'ability2', flag = 'seizeUsed' },
+    { name = 'Abbot richest', guid = GUID.abbot, button = 'ability2', flag = 'abbotRichUsed' },
+}
+for _, row in ipairs(cancelCases) do
+    setupTurn(row.guid, 'Red')
+    G.hasGathered = true
+    G.crownIndex = 2
+    if row.name == 'Abbot richest' then
+        G.gold = { Red = 2, Blue = 6, Green = 6 }
+    else
+        G.gold = { Red = 2, Blue = 6, Green = 5 }
+    end
+    if row.button == 'ability2' then
+        onBtnAbility2({ color = 'Red' })
+    else
+        onBtnAbility({ color = 'Red' })
+    end
+    local opened = G.targeting ~= nil
+    onTargetCancel({ color = 'Red' })
+    check(row.name .. ' cancel leaves ability unused', opened and G[row.flag] ~= true and G.targeting == nil,
+        'opened=' .. tostring(opened) .. ' flag=' .. tostring(G[row.flag]) .. ' targeting=' .. tostring(G.targeting))
+    if row.button == 'ability2' then
+        onBtnAbility2({ color = 'Red' })
+    else
+        onBtnAbility({ color = 'Red' })
+    end
+    check(row.name .. ' can target again after cancel', G.targeting ~= nil, 'targeting=' .. tostring(G.targeting))
+    onTargetCancel({ color = 'Red' })
+end
+
+setupTurn(GUID.assassin, 'Red')
+onBtnAbility({ color = 'Red' })
+onTargetCancel({ color = 'Red' })
+onBtnAbility({ color = 'Red' })
+handleRankPick({ color = 'Red' }, 4)
+check('Assassin success after cancel consumes ability', G.abilityUsed == true and G.killedChar == GUID.king,
+    'used=' .. tostring(G.abilityUsed) .. ' killed=' .. tostring(G.killedChar))
+
+setupTurn('60f448', 'Red')
+G.uniqueBuilt.Red = { Armory = true }
+G.cityNames.Red = { Armory = true }
+onBtnDistrictArmory({ color = 'Red' })
+check('Armory picker does not sacrifice yet', G.armoryUsed ~= true and G.targeting == 'armory_target')
+onTargetCancel({ color = 'Red' })
+check('Armory cancel leaves Armory unused', G.armoryUsed ~= true)
+onBtnDistrictArmory({ color = 'Red' })
+check('Armory can be opened again after cancel', G.targeting == 'armory_target' and G.armoryUsed ~= true)
+onTargetCancel({ color = 'Red' })
+
+check('expand glyphs are ASCII', HUD.buildRibbonXml('rb_', 'medieval'):find('>v</Button>', 1, true) ~= nil
+    and HUD.buildCardXml('', 'medieval'):find('>v</Button>', 1, true) ~= nil
+    and HUD.buildPillXml('pl_', 'medieval'):find('>v</Button>', 1, true) ~= nil)
+check('no blank triangle glyphs in HUD XML', HUD.buildLayoutsXml():find('▾', 1, true) == nil
+    and HUD.buildLayoutsXml():find('▴', 1, true) == nil)
+check('build label is defined', BUILD_ID == '2027-01-02.1' and BUILD_LABEL:find(BUILD_ID, 1, true) ~= nil)
+check('UI picker shows build label', HUD.buildPickerXml('', 'medieval'):find(BUILD_LABEL, 1, true) ~= nil)
+
 if fails > 0 then
     print(fails .. ' failure(s)')
     os.exit(1)

@@ -8,6 +8,8 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - Compact ribbon shows the current ability and unique-district buttons on the bar next to End, with short labels. Targeting, Blackmail Reveal/Pass, and Abbot income open a centred draggable popup instead of expanding the drawer. Card and Pill layouts keep their in-panel pickers.
 - Abbot Collect is consumed only after gold is transferred or a tied richest player is chosen. Spending gold later in the turn can make Collect available. Income and Collect are independent. Income asks for a gold/card combination, including School of Magic as religious. Cardinal is unchanged.
 - Bug and Feature sit on the last row of every HUD layout and theme that shows them. Debug, timer, and bot controls keep their current order.
+- Cancelling a targeting popup no longer consumes the ability. Marshal seize, Warlord, Diplomat, Assassin, Thief, Witch, Magician, Blackmailer, Spy, Emperor, Magistrate, Wizard, Abbot, and Armory stay usable until the action completes.
+- Expand and collapse controls use ASCII `v` and `^` so TTS fonts that cannot draw ▾/▴ still show a label. Build `2027-01-02.1` is shown on the Setup Hub and UI picker.
 
 ## Unreleased — Magistrate warrant rules
 
