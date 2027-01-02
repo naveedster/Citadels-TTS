@@ -28,6 +28,10 @@
 --     by the hand (liftThenPlace is hand-aware via handZoneColorOf).
 -- ============================================================
 
+-- Bump BUILD_ID on every pull request. Shown in the Setup Hub, UI picker, and load log.
+BUILD_ID = '2027-01-02.4'
+BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random crown, Marshal picker, rank-8 buttons'
+
 -- ------------------------------------------------------------
 --  GUIDs
 -- ------------------------------------------------------------
@@ -1567,11 +1571,25 @@ local function returnToBowl(src, amount)
     return moved
 end
 
+function notifyAbbotGoldChanged()
+    -- Abbot collect is legal at any point in the turn, so gold changes must
+    -- refresh the Collect button. refreshCharacterAbilityButtons is global
+    -- because giveGold/takeGold are declared before that helper.
+    if G.phase ~= 'TURN' then return end
+    if G.currentChar ~= GUID.abbot then return end
+    local color = G.currentColor
+    if G.witchResuming and G.witchColor then color = G.witchColor end
+    if color and refreshCharacterAbilityButtons then
+        refreshCharacterAbilityButtons(color)
+    end
+end
+
 local function giveGold(color, amount)
     G.gold[color] = (G.gold[color] or 0) + amount
     local p = PLAYER_POS[color]
     if p then takeFromBowl({x=p.x, y=p.y, z=p.z-4}, amount) end
     updateGoldUI()
+    notifyAbbotGoldChanged()
 end
 
 local function takeGold(color, amount)
@@ -1580,6 +1598,7 @@ local function takeGold(color, amount)
     local p = PLAYER_POS[color]
     if p then returnToBowl({x=p.x, y=p.y, z=p.z-4}, amount) end
     updateGoldUI()
+    notifyAbbotGoldChanged()
     return amount
 end
 
@@ -1599,6 +1618,7 @@ local function chargeTax(taxPayerColor)
     G.gold[taxPayerColor] = (G.gold[taxPayerColor] or 0) - 1
     G.taxGold = (G.taxGold or 0) + 1
     updateGoldUI()
+    notifyAbbotGoldChanged()
     local tcNote = tcColor and ('Tax Collector ('..tcColor..')') or 'Tax Collector (not chosen this round)'
     logTo(taxPayerColor, 'PROPERTY TAX: -1g to tax plate. ('..tcNote..' — total on plate: '..G.taxGold..'g.)')
     if tcColor then logTo(tcColor, 'Tax plate: +1g from '..taxPayerColor..' (total: '..G.taxGold..'g).') end
@@ -1888,13 +1908,13 @@ HUD.MIRROR_IDS = {
     'btnRank1','btnRank2','btnRank3','btnRank4','btnRank5',
     'btnRank6','btnRank7','btnRank8','btnRank9',
     'btnPick1','btnPick2','btnPick3','btnPick4',
-    'btnPick5','btnPick6','btnPick7','btnPick8',
+    'btnPick5','btnPick6','btnPick7','btnPick8','btnPick9',
     'togBotG_Red','togBotG_Green','togBotG_Blue','togBotG_White',
     'togBotG_Pink','togBotG_Yellow','togBotG_Orange','togBotG_Purple',
     'btnBotDiffG_Red','btnBotDiffG_Green','btnBotDiffG_Blue','btnBotDiffG_White',
     'btnBotDiffG_Pink','btnBotDiffG_Yellow','btnBotDiffG_Orange','btnBotDiffG_Purple',
     'btnBotDiffEasyG','btnBotDiffNormalG','btnBotDiffHardG','togBotFlavorG',
-    'hudSec1','hudSec2','hudSec3','hudRowRoundCrown',
+    'hudSec1','hudSec2','hudSec3','hudSecFeedback','hudRowRoundCrown',
 }
 HUD.MIRROR_ATTRS = {
     active=true, colors=true, color=true, text=true, isOn=true,
@@ -1937,6 +1957,7 @@ HUD.HIDE_VIS = 'HudHidden'
 HUD.DRAG_PANELS = {
     mainPanel=true, md_mainPanel=true,
     rb_ribbonPanel=true, rbmd_ribbonPanel=true,
+    rb_pnlTargetPopup=true, rbmd_pnlTargetPopup=true,
     pl_pillPanel=true, plmd_pillPanel=true,
     setupPanel=true, pnlSetupTab=true, pnlUqTab=true,
     pnlUiPicker=true, md_pnlUiPicker=true,
@@ -2086,7 +2107,54 @@ function HUD.ribbonBarText(id, prefix, value)
         text = 'Draw'
     elseif id == 'btnEnd' then
         text = 'End'
+    elseif id == 'btnAbility' or id == 'btnAbility2' then
+        text = HUD.ribbonAbilityShort(text)
+    elseif id == 'btnUniqueAbility' then
+        text = 'Smithy'
+    elseif id == 'btnDistrictLab' then
+        text = 'Lab'
+    elseif id == 'btnDistrictMuseum' then
+        text = 'Museum'
+    elseif id == 'btnDistrictArmory' then
+        text = 'Armory'
     end
+    return text
+end
+
+function HUD.ribbonAbilityShort(value)
+    local text = tostring(value or '')
+    local lower = text:lower()
+    if lower:find('pay blackmail', 1, true) or lower:find('pay ', 1, true) and lower:find('blackmail', 1, true) then
+        return 'Pay'
+    end
+    if lower:find('refuse', 1, true) then return 'Refuse' end
+    if lower:find('done', 1, true) then return 'Done' end
+    if lower:find('bewitch', 1, true) then return 'Bewitch' end
+    if lower:find('kill', 1, true) then return 'Assassinate' end
+    if lower:find('warrant', 1, true) then return 'Warrant' end
+    if lower:find('rob', 1, true) then return 'Steal' end
+    if lower:find('spy', 1, true) then return 'Spy' end
+    if lower:find('threaten', 1, true) then return 'Threaten' end
+    if lower:find('swap', 1, true) then return 'Swap' end
+    if lower:find('discard', 1, true) then return 'Discard' end
+    if lower:find('draw replacements', 1, true) then return 'Redraw' end
+    if lower:find('look at', 1, true) then return 'Peek' end
+    if lower:find('random card', 1, true) then return 'Take cards' end
+    if lower:find('crown', 1, true) then return 'Crown' end
+    if lower:find('religious', 1, true) then return 'Income' end
+    if lower:find('richest', 1, true) then return 'Collect' end
+    if lower:find('trade', 1, true) then return 'Income' end
+    if lower:find('refund', 1, true) then return 'Refund' end
+    if lower:find('destroy', 1, true) then return 'Destroy' end
+    if lower:find('military', 1, true) then return 'Income' end
+    if lower:find('seize', 1, true) then return 'Seize' end
+    if lower:find('beautify', 1, true) then return 'Beautify' end
+    if lower:find('tax', 1, true) then return 'Tax' end
+    if lower:find('draw', 1, true) then return 'Draw' end
+    if lower:find('gold', 1, true) then return 'Gold' end
+    text = text:gsub('^✨%s*', ''):gsub('^[%p%s]+', '')
+    if #text > 10 then text = text:sub(1, 10) end
+    if text == '' then return 'Ability' end
     return text
 end
 
@@ -2125,30 +2193,118 @@ function HUD.mirrorValue(id, value)
     end
 end
 
+HUD.attrCache = HUD.attrCache or {}
+HUD.activeState = HUD.activeState or {}
+HUD.valueCache = HUD.valueCache or {}
+
+function HUD.resetAttrCacheFromXml(xml)
+    HUD.attrCache = {}
+    HUD.activeState = {}
+    HUD.valueCache = {}
+    HUD.visCache = {}
+    if type(xml) ~= 'string' then return end
+    for tag in xml:gmatch('<[^>]+>') do
+        local id = tag:match('id="([^"]+)"') or tag:match("id='([^']+)'")
+        if id then
+            local row = HUD.attrCache[id] or {}
+            HUD.attrCache[id] = row
+            local active = tag:match('active="([^"]+)"') or tag:match("active='([^']+)'")
+            if active then
+                row.active = active
+                HUD.activeState[id] = (tostring(active):lower() ~= 'false' and active ~= '0')
+            else
+                HUD.activeState[id] = true
+            end
+            local prefH = tag:match('preferredHeight="([^"]+)"') or tag:match("preferredHeight='([^']+)'")
+            if prefH then row.preferredHeight = prefH end
+            local height = tag:match('[^%w]height="([^"]+)"') or tag:match("[^%w]height='([^']+)'")
+            if height then row.height = height end
+            local width = tag:match('[^%w]width="([^"]+)"') or tag:match("[^%w]width='([^']+)'")
+            if width then row.width = width end
+        end
+    end
+end
+
+function HUD.cachedSetAttribute(id, attr, value)
+    if id == nil or attr == nil then return false end
+    value = tostring(value)
+    local row = HUD.attrCache[id]
+    if not row then
+        row = {}
+        HUD.attrCache[id] = row
+    end
+    if row[attr] == value then return false end
+    row[attr] = value
+    HUD.rawUI.setAttribute(id, attr, value)
+    if attr == 'active' then
+        local on = (value:lower() ~= 'false' and value ~= '0')
+        HUD.activeState[id] = on
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
+    elseif attr == 'preferredHeight' then
+        if hudScheduleBodyHeight then hudScheduleBodyHeight() end
+    end
+    return true
+end
+
+function HUD.cachedSetValue(id, value)
+    value = tostring(value or '')
+    if HUD.valueCache[id] == value then return false end
+    HUD.valueCache[id] = value
+    HUD.rawUI.setValue(id, value)
+    local row = HUD.attrCache[id]
+    if not row then
+        row = {}
+        HUD.attrCache[id] = row
+    end
+    row.text = value
+    return true
+end
+
+function HUD.cachedAttr(id, attr, fallback)
+    local row = HUD.attrCache and HUD.attrCache[id]
+    if row and row[attr] ~= nil then return row[attr] end
+    return fallback
+end
+
 function HUD.installUiWrap()
     if HUD.uiWrapped or not UI then return end
     -- TTS MoonSharp UI is userdata: members cannot be assigned. Shadow the
     -- global with a proxy table and keep the real API on HUD.rawUI.
     if HUD.rebuildColorKeys then HUD.rebuildColorKeys() end
     HUD.rawUI = UI
-    HUD.rawSetXml = function(xml) return HUD.rawUI.setXml(xml) end
-    HUD.rawSetAttribute = function(id, attr, value) return HUD.rawUI.setAttribute(id, attr, value) end
-    HUD.rawSetValue = function(id, value) return HUD.rawUI.setValue(id, value) end
+    HUD.rawSetXml = function(xml)
+        HUD.resetAttrCacheFromXml(xml)
+        return HUD.rawUI.setXml(xml)
+    end
+    HUD.rawSetAttribute = function(id, attr, value) return HUD.cachedSetAttribute(id, attr, value) end
+    HUD.rawSetValue = function(id, value) return HUD.cachedSetValue(id, value) end
     HUD.rawGetAttribute = function(id, attr) return HUD.rawUI.getAttribute(id, attr) end
     HUD.rawGetValue = function(id) return HUD.rawUI.getValue(id) end
     HUD.uiProxy = {}
     setmetatable(HUD.uiProxy, {
         __index = function(_, key)
+            if key == 'setXml' then
+                return function(xml)
+                    return HUD.rawSetXml(xml)
+                end
+            end
             if key == 'setAttribute' then
                 return function(id, attr, value)
-                    HUD.rawUI.setAttribute(id, attr, value)
-                    HUD.mirrorAttribute(id, attr, value)
+                    local wrote = HUD.cachedSetAttribute(id, attr, value)
+                    if wrote then HUD.mirrorAttribute(id, attr, value) end
                 end
             end
             if key == 'setValue' then
                 return function(id, value)
-                    HUD.rawUI.setValue(id, value)
-                    HUD.mirrorValue(id, value)
+                    local wrote = HUD.cachedSetValue(id, value)
+                    if wrote then HUD.mirrorValue(id, value) end
+                end
+            end
+            if key == 'getAttribute' then
+                return function(id, attr)
+                    local cached = HUD.cachedAttr(id, attr, nil)
+                    if cached ~= nil then return cached end
+                    return HUD.rawUI.getAttribute(id, attr)
                 end
             end
             local member = HUD.rawUI[key]
@@ -2190,7 +2346,7 @@ function HUD.xmlTargeting(prefix, pal)
         )
     end
     local picks = {}
-    for i = 1, 8 do
+    for i = 1, 9 do
         picks[#picks + 1] = string.format(
             '<Button id="%s" text="—" fontSize="11" textColor="%s" colors="%s" preferredHeight="28" flexibleHeight="0" onClick="onBtnPick_%d" active="false" />',
             x('btnPick'..i), pal.textColor or '#FFFFFF', pal.btnPick, i
@@ -2202,13 +2358,13 @@ function HUD.xmlTargeting(prefix, pal)
         '<Text id="', x('txtTargetPrompt'), '" fontSize="11" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Choose a rank:</Text>',
         '<GridLayout cellSize="72 30" spacing="3" childAlignment="MiddleCenter">',
         table.concat(ranks, ''),
-        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
+        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredWidth="72" preferredHeight="30" flexibleHeight="0" onClick="onTargetCancel">x Cancel</Button>',
         '</GridLayout></VerticalLayout></Panel>',
-        '<Panel id="', x('pnlTargetPlayer'), '" color="#00000055" active="false" preferredHeight="230" flexibleHeight="0">',
+        '<Panel id="', x('pnlTargetPlayer'), '" color="#00000055" active="false" preferredHeight="258" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="4 4 4 4" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtTargetPromptPlayer'), '" fontSize="11" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">Choose a player:</Text>',
         table.concat(picks, ''),
-        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredHeight="28" flexibleHeight="0" onClick="onTargetCancel">✕ Cancel</Button>',
+        '<Button fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDanger, '" preferredHeight="28" flexibleHeight="0" onClick="onTargetCancel">x Cancel</Button>',
         '</VerticalLayout></Panel>',
     })
 end
@@ -2216,14 +2372,9 @@ end
 function HUD.xmlTools(prefix, pal)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
-        '<VerticalLayout id="', x('hudSec1'), '" spacing="3" preferredHeight="43" flexibleHeight="0" childForceExpandHeight="false">',
+        '<VerticalLayout id="', x('hudSec1'), '" spacing="3" preferredHeight="18" flexibleHeight="0" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
         '<Toggle id="', x('togDebug'), '" fontSize="9" color="#FF8888" onValueChanged="onDebugToggle" tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices.">🔧 Debug Logging (test only — spoils secrets!)</Toggle>',
-        '</HorizontalLayout>',
-        '<HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">',
-        '<Text fontSize="10" color="', pal.muted, '" preferredWidth="64" flexibleWidth="0" alignment="MiddleLeft" tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>',
-        '<Button id="', x('btnBugReport'), '" fontSize="9" textColor="#F5ECD7" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
-        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec2'), '" spacing="3" preferredHeight="64" flexibleHeight="0" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
@@ -2239,7 +2390,7 @@ function HUD.xmlTools(prefix, pal)
         '<Button id="', x('btnTimer120'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" preferredHeight="22" flexibleHeight="0" colors="', pal.btnMuted, '" onClick="onBtnTimerDur_120" tooltip="Set turn timer to 2 minutes">2m</Button>',
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec3'), '" spacing="3" flexibleHeight="0" childForceExpandHeight="false">',
-        '<Button id="', x('btnBotsToggle'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  ▾</Button>',
+        '<Button id="', x('btnBotsToggle'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnBotsToggle" active="false" tooltip="Show/hide computer player controls">🤖  Manage Bots  v</Button>',
         '<Panel id="', x('pnlBotsGame'), '" color="', pal.body, '" active="false" preferredHeight="206" flexibleHeight="0">',
         '<VerticalLayout spacing="3" padding="6 6 6 6" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text fontSize="9" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">Toggle computer players:</Text>',
@@ -2279,14 +2430,25 @@ function HUD.xmlTools(prefix, pal)
     })
 end
 
+function HUD.xmlFeedback(prefix, pal)
+    local x = function(id) return HUD.xid(prefix, id) end
+    return table.concat({
+        '<HorizontalLayout id="', x('hudSecFeedback'), '" spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">',
+        '<Text fontSize="10" color="', pal.muted, '" preferredWidth="64" flexibleWidth="0" alignment="MiddleLeft" tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>',
+        '<Button id="', x('btnBugReport'), '" fontSize="9" textColor="#F5ECD7" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
+        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
+        '</HorizontalLayout>',
+    })
+end
+
 function HUD.xmlActions(prefix, pal, compact)
     local x = function(id) return HUD.xid(prefix, id) end
     local h = compact and 28 or 32
     local fs = compact and 11 or 13
     local tc = pal.textColor or '#FFFFFF'
     return table.concat({
-        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">▶  Start Game</Button>', x('btnStart'), fs, tc, pal.btnPrimary),
-        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnReady" active="false" text="✔  I\'ve Chosen My Character" tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm."></Button>', x('btnReady'), fs, tc, pal.btnSecondary),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnStart" tooltip="Begin the game with the current setup options.">>  Start Game</Button>', x('btnStart'), fs, tc, pal.btnPrimary),
+        string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="36" flexibleHeight="0" onClick="onBtnReady" active="false" text="I\'ve Chosen My Character" tooltip="Drag your chosen character card into your hand zone first. Any unwanted cards go face-down to the center of the table. Then click this button to confirm."></Button>', x('btnReady'), fs, tc, pal.btnSecondary),
         string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn. (Navigator: 4 gold)">💰  Take 2 Gold</Button>', x('btnGold'), fs, tc, pal.btnGold, h),
         string.format('<Button id="%s" fontSize="%d" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnDraw" active="false" tooltip="Draw 2 district cards, keep 1, return 1 to the deck. (Navigator: draw 4, keep 2)">🃏  Draw 2 Cards</Button>', x('btnDraw'), fs, tc, pal.btnSecondary, h),
         string.format('<Button id="%s" text="✨  Use Ability" fontSize="12" textColor="%s" colors="%s" preferredHeight="%d" flexibleHeight="0" onClick="onBtnAbility" active="false" tooltip="Use your character\'s special ability. Each ability can only be used once per turn." />', x('btnAbility'), tc, pal.btnAbility, h),
@@ -2310,9 +2472,9 @@ function HUD.buildCardXml(prefix, theme)
         '<Text fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" preferredWidth="78" flexibleWidth="0">⚜  CITADELS</Text>',
         '<Text id="', x('txtHdrInfo'), '" fontSize="10" color="', pal.accent, '" alignment="MiddleLeft" flexibleWidth="1" resizeTextForBestFit="false">SETUP</Text>',
         '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="24" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (layout and theme, only for you).">UI</Button>',
-        '<Button id="', x('btnHudCompact'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudCompact" tooltip="Compact view: hide settings, feedback and bot controls (only for you).">▾</Button>',
-        '<Button id="', x('btnHudFull'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" active="false" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudFull" tooltip="Full view: show every control again (only for you).">▴</Button>',
-        '<Button id="', x('btnHudMin'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudMin" tooltip="Collapse the panel to this title bar (only for you).">–</Button>',
+        '<Button id="', x('btnHudCompact'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudCompact" tooltip="Compact view: hide settings, feedback and bot controls (only for you).">v</Button>',
+        '<Button id="', x('btnHudFull'), '" fontSize="12" textColor="', pal.textColor or '#FFFFFF', '" active="false" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudFull" tooltip="Full view: show every control again (only for you).">^</Button>',
+        '<Button id="', x('btnHudMin'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudMin" tooltip="Collapse the panel to this title bar (only for you).">-</Button>',
         '<Button id="', x('btnHudRestore'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" active="false" colors="', pal.btnPrimary, '" preferredWidth="22" preferredHeight="24" flexibleWidth="0" onClick="onBtnHudRestore" tooltip="Restore the panel (only for you).">+</Button>',
         '</HorizontalLayout></Panel>',
         '<Panel id="', x('mainBody'), '" rectAlignment="UpperCenter" offsetXY="0 -30" width="270" height="570" color="', pal.body, '">',
@@ -2330,6 +2492,7 @@ function HUD.buildCardXml(prefix, theme)
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         HUD.xmlTargeting(prefix, pal),
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
+        HUD.xmlFeedback(prefix, pal),
         '</VerticalLayout></Panel></Panel>',
     })
 end
@@ -2340,8 +2503,8 @@ function HUD.buildRibbonXml(prefix, theme)
     local tc = pal.textColor or '#FFFFFF'
     return table.concat({
         '<!-- Top Command Ribbon (', theme, ') -->',
-        '<Panel id="', x('ribbonPanel'), '" width="600" height="40" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
-        '<Panel id="', x('ribbonBar'), '" rectAlignment="UpperCenter" width="600" height="40" color="', pal.header, '" tooltip="Drag this bar to move the Citadels ribbon.">',
+        '<Panel id="', x('ribbonPanel'), '" width="620" height="40" anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1" offsetXY="0 -86" color="#00000000" raycastTarget="false" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('ribbonBar'), '" rectAlignment="UpperCenter" width="620" height="40" color="', pal.header, '" tooltip="Drag this bar to move the Citadels ribbon.">',
         '<HorizontalLayout spacing="4" padding="6 4 6 4" childForceExpandHeight="false" childForceExpandWidth="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="10" fontStyle="Bold" color="', pal.gold, '" preferredWidth="92" flexibleWidth="0" alignment="MiddleLeft" horizontalOverflow="Overflow" verticalOverflow="Truncate">SETUP</Text>',
         '<Text id="', x('txtTurn'), '" fontSize="9" color="', pal.turn, '" preferredWidth="78" flexibleWidth="0" alignment="MiddleLeft" preferredHeight="32" flexibleHeight="0" horizontalOverflow="Overflow" verticalOverflow="Truncate">—</Text>',
@@ -2352,10 +2515,16 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Button id="', x('btnGold'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnGold, '" preferredWidth="40" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnGold" active="false" tooltip="Take 2 gold coins as your resource action this turn.">Gold</Button>',
         '<Button id="', x('btnDraw'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnSecondary, '" preferredWidth="40" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDraw" active="false" tooltip="Draw district cards, keep some, return the rest.">Draw</Button>',
         '<Button id="', x('btnEnd'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDanger, '" preferredWidth="36" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnEnd" active="false" tooltip="End your turn.">End</Button>',
-        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide abilities, scoreboard, bots, and tools (only for you).">▾</Button>',
+        '<Button id="', x('btnAbility'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnAbility, '" preferredWidth="78" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility" active="false" text="Ability" tooltip="Use your character ability." />',
+        '<Button id="', x('btnAbility2'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnAbility, '" preferredWidth="72" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnAbility2" active="false" text="Ability 2" tooltip="Use your second ability option." />',
+        '<Button id="', x('btnUniqueAbility'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredWidth="58" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUniqueAbility" active="false" text="Smithy" tooltip="Smithy" />',
+        '<Button id="', x('btnDistrictLab'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredWidth="44" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictLab" active="false" text="Lab" tooltip="Laboratory" />',
+        '<Button id="', x('btnDistrictMuseum'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredWidth="62" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictMuseum" active="false" text="Museum" tooltip="Museum" />',
+        '<Button id="', x('btnDistrictArmory'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredWidth="58" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnDistrictArmory" active="false" text="Armory" tooltip="Armory" />',
+        '<Button id="', x('btnRibbonDrawer'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnRibbonDrawer" tooltip="Show or hide the scoreboard, bots, and tools (only for you).">v</Button>',
         '<Button id="', x('btnUiOpen'), '" fontSize="9" textColor="', tc, '" colors="', pal.btnMuted, '" preferredWidth="24" preferredHeight="30" flexibleHeight="0" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
-        '<Panel id="', x('ribbonDrawer'), '" rectAlignment="UpperCenter" offsetXY="0 -42" width="600" height="220" color="', pal.body, '">',
+        '<Panel id="', x('ribbonDrawer'), '" rectAlignment="UpperCenter" offsetXY="0 -42" width="620" height="220" color="', pal.body, '">',
         '<VerticalLayout spacing="3" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<Text id="', x('txtPhase'), '" fontSize="11" color="', pal.phase, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Phase: SETUP</Text>',
         '<HorizontalLayout id="', x('hudRowRoundCrown'), '" spacing="4" preferredHeight="16" flexibleHeight="0">',
@@ -2365,18 +2534,14 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Text id="', x('txtMode'), '" fontSize="10" color="', pal.accent, '" alignment="MiddleCenter" preferredHeight="16" flexibleHeight="0">Mode: —</Text>',
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
-        '<Button id="', x('btnAbility'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnAbility, '" preferredHeight="28" flexibleHeight="0" onClick="onBtnAbility" active="false" text="✨ Ability" tooltip="Use your character ability." />',
-        '<Button id="', x('btnAbility2'), '" fontSize="11" textColor="', tc, '" colors="', pal.btnAbility, '" preferredHeight="28" flexibleHeight="0" onClick="onBtnAbility2" active="false" text="✨ Ability 2" tooltip="Use your second ability option." />',
-        '<Button id="', x('btnUniqueAbility'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnUniqueAbility" active="false" text="🔨 Smithy" tooltip="Smithy" />',
-        '<Button id="', x('btnDistrictLab'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictLab" active="false" text="🧪 Lab" tooltip="Laboratory" />',
-        '<Button id="', x('btnDistrictMuseum'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictMuseum" active="false" text="🏛 Museum" tooltip="Museum" />',
-        '<Button id="', x('btnDistrictArmory'), '" fontSize="10" textColor="', tc, '" colors="', pal.btnDistrict, '" preferredHeight="26" flexibleHeight="0" onClick="onBtnDistrictArmory" active="false" text="💥 Armory" tooltip="Armory" />',
-        '<Panel id="', x('ribbonTarget'), '" color="#00000000" preferredHeight="156" flexibleHeight="0">',
-        '<VerticalLayout spacing="3" padding="2 2 2 2" childAlignment="UpperCenter" childForceExpandHeight="false">',
+        HUD.xmlTools(prefix, pal),
+        HUD.xmlFeedback(prefix, pal),
+        '</VerticalLayout></Panel></Panel>',
+        '<Panel id="', x('pnlTargetPopup'), '" width="340" height="280" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 20" color="', pal.body, '" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false" visibility="HudHidden">',
+        '<VerticalLayout spacing="4" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
+        '<Text fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="18" flexibleHeight="0">Choose a target</Text>',
         HUD.xmlTargeting(prefix, pal),
         '</VerticalLayout></Panel>',
-        HUD.xmlTools(prefix, pal),
-        '</VerticalLayout></Panel></Panel>',
     })
 end
 
@@ -2390,7 +2555,7 @@ function HUD.buildPillXml(prefix, theme)
         '<HorizontalLayout spacing="4" padding="6 4 4 4" childForceExpandWidth="false" childForceExpandHeight="false">',
         '<Text id="', x('txtHdrInfo'), '" fontSize="11" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">SETUP</Text>',
         '<Text id="', x('txtTurnTimer'), '" fontSize="11" color="', pal.accent, '" preferredWidth="70" flexibleWidth="0" alignment="MiddleCenter" horizontalOverflow="Overflow" verticalOverflow="Truncate" active="false">⏱ —</Text>',
-        '<Button id="', x('btnPillExpand'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnPillExpand" tooltip="Expand or collapse details (only for you).">▾</Button>',
+        '<Button id="', x('btnPillExpand'), '" fontSize="11" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnPillExpand" tooltip="Expand or collapse details (only for you).">v</Button>',
         '<Button id="', x('btnUiOpen'), '" fontSize="10" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" onClick="onBtnUiOpen" tooltip="Open your UI picker (only for you).">UI</Button>',
         '</HorizontalLayout></Panel>',
         '<Panel id="', x('pillDock'), '" rectAlignment="UpperCenter" offsetXY="0 -38" width="340" height="130" color="', pal.body, '">',
@@ -2409,6 +2574,7 @@ function HUD.buildPillXml(prefix, theme)
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
         HUD.xmlTools(prefix, pal),
+        HUD.xmlFeedback(prefix, pal),
         '</VerticalLayout></Panel>',
         '</VerticalLayout></Panel></Panel>',
     })
@@ -2418,12 +2584,13 @@ function HUD.buildPickerXml(prefix, theme)
     local pal = HUD.palette(theme)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
-        '<Panel id="', x('pnlUiPicker'), '" width="300" height="248" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 40" color="', pal.picker, '" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
+        '<Panel id="', x('pnlUiPicker'), '" width="300" height="268" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 40" color="', pal.picker, '" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false">',
         '<VerticalLayout spacing="6" padding="12 12 12 12" childAlignment="UpperCenter" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="4" preferredHeight="26" flexibleHeight="0" childForceExpandWidth="false">',
         '<Text fontSize="14" fontStyle="Bold" color="', pal.gold, '" alignment="MiddleLeft" flexibleWidth="1">Your UI</Text>',
-        '<Button id="', x('btnUiPickerClose'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Dismiss this picker (only for you).">✕</Button>',
+        '<Button id="', x('btnUiPickerClose'), '" fontSize="13" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnMuted, '" preferredWidth="28" preferredHeight="26" flexibleWidth="0" flexibleHeight="0" onClick="onBtnUiPickerClose" tooltip="Dismiss this picker (only for you).">x</Button>',
         '</HorizontalLayout>',
+        '<Text id="', x('txtUiBuild'), '" fontSize="9" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="14" flexibleHeight="0">', BUILD_LABEL, '</Text>',
         '<Text fontSize="10" color="', pal.muted, '" alignment="MiddleCenter" preferredHeight="28" flexibleHeight="0" resizeTextForBestFit="false">Pick a layout and theme. This only changes your view.</Text>',
         '<Text fontSize="10" fontStyle="Bold" color="', pal.accent, '" alignment="MiddleLeft" preferredHeight="16" flexibleHeight="0">Layout</Text>',
         '<HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">',
@@ -2525,24 +2692,18 @@ function hudApply()
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec1'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec2'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec3'), full)
+            HUD.setVis(HUD.xid(variant.prefix, 'hudSecFeedback'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'txtMode'), full)
         elseif variant.layout == 'ribbon' then
-            local targeting = false
+            local targeting = hudIsActive('pnlTarget') or hudIsActive('pnlTargetPlayer')
+            local playerTargeting = hudIsActive('pnlTargetPlayer')
+            HUD.setVis(HUD.xid(variant.prefix, 'pnlTargetPopup'), targeting and shown or {})
             pcall(function()
-                targeting = tostring(UI.getAttribute('pnlTarget', 'active') or ''):lower() ~= 'false'
-                    or tostring(UI.getAttribute('pnlTargetPlayer', 'active') or ''):lower() ~= 'false'
-            end)
-            HUD.setVis(HUD.xid(variant.prefix, 'ribbonTarget'), targeting and shown or {})
-            local playerTargeting = false
-            pcall(function()
-                playerTargeting = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower() ~= 'false'
-            end)
-            pcall(function()
-                UI.setAttribute(HUD.xid(variant.prefix, 'ribbonTarget'), 'preferredHeight', playerTargeting and '242' or '154')
+                UI.setAttribute(HUD.xid(variant.prefix, 'pnlTargetPopup'), 'height', playerTargeting and '320' or '200')
             end)
             HUD.setVis(HUD.xid(variant.prefix, 'ribbonDrawer'), HUD.colorsWhere(function(c)
                 local p = HUD.prefOf(c)
-                return p.layout == 'ribbon' and p.theme == variant.theme and (HUD.ribbonDrawer[c] or targeting or HUD.forcedRibbonPrompt())
+                return p.layout == 'ribbon' and p.theme == variant.theme and HUD.ribbonDrawer[c]
             end))
         elseif variant.layout == 'pill' then
             HUD.setVis(HUD.xid(variant.prefix, 'pillDetails'), HUD.colorsWhere(function(c)
@@ -2563,6 +2724,7 @@ function hudApply()
     end
     if HUD.refreshPillDock then HUD.refreshPillDock() end
     if HUD.refreshRibbonDrawer then HUD.refreshRibbonDrawer() end
+    if HUD.refreshRibbonBar then HUD.refreshRibbonBar() end
     if HUD.refreshRibbonCompact then HUD.refreshRibbonCompact() end
 end
 
@@ -2575,27 +2737,12 @@ function HUD.refreshPillDock()
         { 'btnEnd', 32 },
     }
     for _, row in ipairs(rows) do
-        local fallback = (row[1] == 'btnStart') and 'true' or 'false'
-        local on = false
-        pcall(function()
-            local a = UI.getAttribute(row[1], 'active')
-            if a == nil or a == '' then a = fallback end
-            a = tostring(a):lower()
-            on = (a ~= 'false' and a ~= '0')
-        end)
-        if on then h = h + row[2] + 3 end
+        if hudIsActive(row[1]) then h = h + row[2] + 3 end
     end
-    local targetingRank, targetingPlayer = false, false
-    pcall(function()
-        local a = tostring(UI.getAttribute('pnlTarget', 'active') or 'false'):lower()
-        targetingRank = (a ~= 'false' and a ~= '0' and a ~= '')
-    end)
-    pcall(function()
-        local a = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower()
-        targetingPlayer = (a ~= 'false' and a ~= '0' and a ~= '')
-    end)
+    local targetingRank = hudIsActive('pnlTarget')
+    local targetingPlayer = hudIsActive('pnlTargetPlayer')
     if targetingRank then h = h + 145 end
-    if targetingPlayer then h = h + 233 end
+    if targetingPlayer then h = h + 261 end
     local expanded = false
     for _, c in ipairs(HUD.COLORS) do
         if HUD.pillExpanded[c] and HUD.prefOf(c).layout == 'pill' then
@@ -2604,17 +2751,9 @@ function HUD.refreshPillDock()
         end
     end
     if expanded then
-        local goldH = 20
-        pcall(function()
-            goldH = tonumber(UI.getAttribute('txtGold', 'preferredHeight')) or 20
-        end)
-        local detailsH = goldH + 16 + 36 + 43 + 64 + 26 + 18
-        local botsOpen = false
-        pcall(function()
-            local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
-            botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
-        end)
-        if botsOpen then detailsH = detailsH + 212 end
+        local goldH = tonumber(HUD.cachedAttr('txtGold', 'preferredHeight', 20)) or 20
+        local detailsH = goldH + 16 + 36 + 18 + 64 + 26 + 22 + 21
+        if hudIsActive('pnlBotsGame') then detailsH = detailsH + 212 end
         pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         h = h + detailsH + 3
@@ -2659,11 +2798,8 @@ function HUD.refreshRibbonCompact()
 end
 
 function HUD.forcedRibbonPrompt()
-    local g = G or {}
-    if g.blackmailPending and not g.blackmailResolved and not g.blackmailNeedsGather then
-        return true
-    end
-    if g.wizardPeeking then return true end
+    -- Targeting, Blackmail Reveal/Pass, Wizard peek, and Abbot income use the
+    -- floating popup or the ribbon bar. The drawer stays for scoreboard/tools.
     return false
 end
 
@@ -2671,59 +2807,50 @@ function HUD.syncTargetingHud()
     if hudApply then pcall(hudApply) end
 end
 
-function HUD.refreshRibbonDrawer()
-    local goldH = 20
-    pcall(function()
-        goldH = tonumber(UI.getAttribute('txtGold', 'preferredHeight')) or 20
-    end)
-    local h = 16 + 16 + 3 + 16 + 3 + goldH + 3 + 32
+function HUD.refreshRibbonBar()
+    local w = 560
     local extras = {
-        { 'btnAbility', 28 }, { 'btnAbility2', 28 }, { 'btnUniqueAbility', 26 },
-        { 'btnDistrictLab', 26 }, { 'btnDistrictMuseum', 26 }, { 'btnDistrictArmory', 26 },
+        { 'btnAbility', 82 }, { 'btnAbility2', 76 }, { 'btnUniqueAbility', 62 },
+        { 'btnDistrictLab', 48 }, { 'btnDistrictMuseum', 66 }, { 'btnDistrictArmory', 62 },
     }
     for _, row in ipairs(extras) do
-        local on = false
-        pcall(function()
-            local a = tostring(UI.getAttribute(row[1], 'active') or 'false'):lower()
-            on = (a ~= 'false' and a ~= '0' and a ~= '')
-        end)
-        if on then h = h + row[2] + 3 end
+        if hudIsActive(row[1]) then w = w + row[2] + 4 end
     end
-    local targetingRank, targetingPlayer = false, false
-    pcall(function()
-        local a = tostring(UI.getAttribute('pnlTarget', 'active') or 'false'):lower()
-        targetingRank = (a ~= 'false' and a ~= '0' and a ~= '')
-    end)
-    pcall(function()
-        local a = tostring(UI.getAttribute('pnlTargetPlayer', 'active') or 'false'):lower()
-        targetingPlayer = (a ~= 'false' and a ~= '0' and a ~= '')
-    end)
-    if targetingRank then h = h + 157 end
-    if targetingPlayer then h = h + 245 end
-    h = h + 43 + 3 + 64 + 3 + 26
-    local botsOpen = false
-    pcall(function()
-        local a = tostring(UI.getAttribute('pnlBotsGame', 'active') or 'false'):lower()
-        botsOpen = (a ~= 'false' and a ~= '0' and a ~= '')
-    end)
-    if botsOpen then h = h + 212 end
+    if HUD.ribbonBarWidth ~= w then
+        HUD.ribbonBarWidth = w
+        local ws = tostring(w)
+        pcall(function() UI.setAttribute('rb_ribbonPanel', 'width', ws) end)
+        pcall(function() UI.setAttribute('rbmd_ribbonPanel', 'width', ws) end)
+        pcall(function() UI.setAttribute('rb_ribbonBar', 'width', ws) end)
+        pcall(function() UI.setAttribute('rbmd_ribbonBar', 'width', ws) end)
+        pcall(function() UI.setAttribute('rb_ribbonDrawer', 'width', ws) end)
+        pcall(function() UI.setAttribute('rbmd_ribbonDrawer', 'width', ws) end)
+    end
+end
+
+function HUD.refreshRibbonDrawer()
+    local goldH = tonumber(HUD.cachedAttr('txtGold', 'preferredHeight', 20)) or 20
+    local h = 16 + 16 + 3 + 16 + 3 + goldH + 3 + 32
+    h = h + 18 + 3 + 64 + 3 + 26 + 3 + 22
+    if hudIsActive('pnlBotsGame') then h = h + 212 end
     if HUD.ribbonDrawerHeight ~= h then
         HUD.ribbonDrawerHeight = h
         pcall(function() UI.setAttribute('rb_ribbonDrawer', 'height', tostring(h)) end)
         pcall(function() UI.setAttribute('rbmd_ribbonDrawer', 'height', tostring(h)) end)
     end
-    local drawerOpen = targetingRank or targetingPlayer or (HUD.forcedRibbonPrompt and HUD.forcedRibbonPrompt())
-    if not drawerOpen then
-        for _, c in ipairs(HUD.COLORS) do
-            if HUD.ribbonDrawer[c] and HUD.prefOf(c).layout == 'ribbon' then
-                drawerOpen = true
-                break
-            end
+    local drawerOpen = false
+    for _, c in ipairs(HUD.COLORS) do
+        if HUD.ribbonDrawer[c] and HUD.prefOf(c).layout == 'ribbon' then
+            drawerOpen = true
+            break
         end
     end
     local panelH = 40 + (drawerOpen and (h + 4) or 0)
-    pcall(function() UI.setAttribute('rb_ribbonPanel', 'height', tostring(panelH)) end)
-    pcall(function() UI.setAttribute('rbmd_ribbonPanel', 'height', tostring(panelH)) end)
+    if HUD.ribbonPanelHeight ~= panelH then
+        HUD.ribbonPanelHeight = panelH
+        pcall(function() UI.setAttribute('rb_ribbonPanel', 'height', tostring(panelH)) end)
+        pcall(function() UI.setAttribute('rbmd_ribbonPanel', 'height', tostring(panelH)) end)
+    end
 end
 
 function hudRefreshPickerButtons(color)
@@ -2779,6 +2906,10 @@ function onBtnRibbonDrawer(player)
     local c = player and player.color
     if not c then return end
     HUD.ribbonDrawer[c] = not HUD.ribbonDrawer[c]
+    pcall(function()
+        UI.setAttribute('rb_btnRibbonDrawer', 'text', HUD.ribbonDrawer[c] and '^' or 'v')
+        UI.setAttribute('rbmd_btnRibbonDrawer', 'text', HUD.ribbonDrawer[c] and '^' or 'v')
+    end)
     hudApply()
 end
 
@@ -2786,6 +2917,10 @@ function onBtnPillExpand(player)
     local c = player and player.color
     if not c then return end
     HUD.pillExpanded[c] = not HUD.pillExpanded[c]
+    pcall(function()
+        UI.setAttribute('pl_btnPillExpand', 'text', HUD.pillExpanded[c] and '^' or 'v')
+        UI.setAttribute('plmd_btnPillExpand', 'text', HUD.pillExpanded[c] and '^' or 'v')
+    end)
     hudApply()
 end
 
@@ -2874,8 +3009,10 @@ function buildUI()
       <Button id="btnMinimizeSetup" fontSize="13" textColor="#F5ECD7"
               colors="#3A2A1C|#5A4330|#24180F|#3A2A1C"
               preferredWidth="28" preferredHeight="28" flexibleWidth="0" flexibleHeight="0"
-              onClick="onBtnMinimizeSetup" tooltip="Minimize / restore the Setup Hub">—</Button>
+              onClick="onBtnMinimizeSetup" tooltip="Minimize / restore the Setup Hub">-</Button>
     </HorizontalLayout>
+    <Text id="txtSetupBuild" fontSize="9" color="#C8B48A" alignment="MiddleLeft"
+          preferredHeight="14" flexibleHeight="0">Build</Text>
 
     <HorizontalLayout spacing="4" preferredHeight="30" flexibleHeight="0">
       <Button id="btnSetupTabChars" fontSize="11" textColor="#F5ECD7"
@@ -3156,7 +3293,7 @@ function buildUI()
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredHeight="34" flexibleHeight="0" onClick="onBtnStart"
             tooltip="Begin the game with the current setup options.">
-      ▶  Start Game
+      >  Start Game
     </Button>
 
   </VerticalLayout>
@@ -3176,7 +3313,7 @@ function buildUI()
     <Button id="btnRestoreSetup" fontSize="14" textColor="#F5ECD7"
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredWidth="44" preferredHeight="36" flexibleHeight="0"
-            onClick="onBtnMinimizeSetup" tooltip="Restore the Setup Hub">▲</Button>
+            onClick="onBtnMinimizeSetup" tooltip="Restore the Setup Hub">^</Button>
   </HorizontalLayout>
 </Panel>
 
@@ -3193,7 +3330,7 @@ function buildUI()
     <Button id="btnRestoreUq" fontSize="14" textColor="#F5ECD7"
             colors="#1B5A32|#2E8A4A|#123D22|#1B5A32"
             preferredWidth="44" preferredHeight="36" flexibleHeight="0"
-            onClick="onBtnMinimizeUq" tooltip="Restore Unique Districts">▲</Button>
+            onClick="onBtnMinimizeUq" tooltip="Restore Unique Districts">^</Button>
   </HorizontalLayout>
 </Panel>
 
@@ -3218,7 +3355,7 @@ function buildUI()
       <Button id="btnCloseScore" fontSize="13" textColor="#F5ECD7"
               colors="#4A4A4A|#777777|#2A2A2A|#4A4A4A"
               preferredWidth="32" preferredHeight="32"
-              onClick="onBtnCloseScore" tooltip="Close scoreboard">✕</Button>
+              onClick="onBtnCloseScore" tooltip="Close scoreboard">x</Button>
     </HorizontalLayout>
 
     <Text id="txtScoreWinner" fontSize="13" fontStyle="Bold" color="#44FF88"
@@ -3238,7 +3375,7 @@ function buildUI()
     <Button id="btnCloseScore2" fontSize="12" textColor="#F5ECD7"
             colors="#922B21|#E74C3C|#641E16|#922B21"
             preferredHeight="36" onClick="onBtnCloseScore"
-            tooltip="Close the scoreboard">✕  Close Scoreboard</Button>
+              tooltip="Close the scoreboard">x  Close Scoreboard</Button>
 
   </VerticalLayout>
 </Panel>
@@ -3263,17 +3400,18 @@ function buildUI()
       <Button id="btnSelConfirmYes" fontSize="13" textColor="#F5ECD7"
               colors="#1B6B3A|#27AE60|#145A32|#1B6B3A"
               preferredHeight="40" onClick="onSelConfirmYes"
-              tooltip="Lock in this character card as your choice (same as the side-panel confirm button).">✔  Yes, choose it</Button>
+              tooltip="Lock in this character card as your choice (same as the side-panel confirm button).">Yes, choose it</Button>
       <Button id="btnSelConfirmNo" fontSize="13" textColor="#F5ECD7"
               colors="#922B21|#E74C3C|#641E16|#922B21"
               preferredHeight="40" onClick="onSelConfirmNo"
-              tooltip="Keep deciding. Drop another character card into your hand or area, or use the side-panel button later.">✖  No, not yet</Button>
+              tooltip="Keep deciding. Drop another character card into your hand or area, or use the side-panel button later.">No, not yet</Button>
     </HorizontalLayout>
   </VerticalLayout>
 </Panel>
 
 <!-- HUD layouts are appended from HUD.buildLayoutsXml() -->
 ]], rankRows) .. (HUD.buildLayoutsXml and HUD.buildLayoutsXml() or ''))
+    pcall(function() UI.setValue('txtSetupBuild', BUILD_LABEL) end)
 
     -- Populate the initial scenario cast display
     refreshScenarioDisplay()
@@ -3337,6 +3475,7 @@ function updateGoldUI()
     pcall(function()
         UI.setAttribute('txtGold', 'preferredHeight', tostring(math.max(1, #lines) * 13 + 6))
     end)
+    if HUD.refreshRibbonCompact then HUD.refreshRibbonCompact() end
 end
 
 -- Announce a score change to all players in chat and refresh the UI.
@@ -3426,7 +3565,7 @@ end
 
 function refreshManualValidation()
     local ok, err = validateManual()
-    UI.setValue('txtManualValid', ok and '✔ Cast is valid' or '✗ '..err)
+    UI.setValue('txtManualValid', ok and 'Cast is valid' or 'Invalid: '..err)
     if ok then UI.setAttribute('txtManualValid','color','#88FF88')
     else        UI.setAttribute('txtManualValid','color','#FF8888') end
 end
@@ -3884,7 +4023,7 @@ local function resetGameToSetupState()
     btn('btnUniqueAbility', false); btn('btnDistrictLab', false)
     btn('btnDistrictMuseum', false); btn('btnDistrictArmory', false)
     btn('btnBotsToggle', false)
-    UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
+    UI.setValue('btnBotsToggle', '🤖  Manage Bots  v')
     UI.setValue('btnStart','↺  Resetting...')
     refreshSetupModeLabel()
     setStatus('Resetting table to Workshop-load homes (soft reset)...')
@@ -3973,7 +4112,7 @@ local function resetGameToSetupState()
             refreshUniqueSetupUI()
             refreshScenarioDisplay()
             refreshManualButtons()
-            UI.setValue('btnStart','▶  Start Game')
+            UI.setValue('btnStart','>  Start Game')
             btn('btnStart',true)
         end)
         local leftover = 0
@@ -4182,7 +4321,7 @@ function onManualBtn(player, _, id)
 
     -- Show validation hint live
     local ok, err = validateManual()
-    UI.setValue('txtManualValid', ok and '✔ Cast is valid' or '✗ '..err)
+    UI.setValue('txtManualValid', ok and 'Cast is valid' or 'Invalid: '..err)
     if ok then UI.setAttribute('txtManualValid','color','#88FF88')
     else        UI.setAttribute('txtManualValid','color','#FF8888') end
 end
@@ -4467,8 +4606,12 @@ function startGame()
         table.insert(G.players,color)
         G.gold[color]=0; G.citySize[color]=0; G.cityScore[color]=0; G.cityTypes[color]={}
     end
-    G.crownIndex=1
+    -- First crown goes to a random seated player.
+    G.crownIndex=math.random(1, math.max(1, #G.players))
     G.crownMovedThisRound=false
+    if G.players[G.crownIndex] then
+        printToAll('👑  '..G.players[G.crownIndex]..' randomly receives the crown to start.', {1,0.85,0.3})
+    end
     G.cityNames={}
 
     -- Move physical crown to the starting crowned player
@@ -5378,7 +5521,7 @@ function onBtnReady(player)
         logTo(player.color, 'Card discarded face-down. Passing remaining cards...')
         debugLog(player.color..' discarded a card face-down (mid-round discard, step '..G.selectionStep..').')
         -- Restore button to normal label/colour
-        UI.setAttribute('btnReady','text',"✔  I've Chosen My Character")
+        UI.setAttribute('btnReady','text',"I've Chosen My Character")
         UI.setAttribute('btnReady','tooltip','Confirm your character selection.')
         UI.setAttribute('btnReady','colors','#1A5276|#2E86C1|#154360|#1A5276')
         btn('btnReady', false)
@@ -5652,7 +5795,7 @@ function onBtnReady(player)
             end
             logTo(player.color, '🗑️  MID-ROUND DISCARD: Your chosen character is safe. You must drag ONE of the '..fresh_n..' remaining cards to the CENTER OF THE TABLE face-down, then press ✖ Confirm Discard. The rest will pass to the next player.')
             setStatus('⚠️  '..player.color..': drag 1 card to center face-down,\nthen press Confirm Discard!')
-            UI.setAttribute('btnReady','text','✖  Confirm Discard')
+            UI.setAttribute('btnReady','text','Confirm Discard')
             UI.setAttribute('btnReady','tooltip','Confirm which card to discard face-down. Click a card first to select it, then press this button.')
             UI.setAttribute('btnReady','colors','#922B21|#E74C3C|#641E16|#922B21')
             btn('btnReady', true)
@@ -5750,7 +5893,7 @@ local function showPopup(color, guid, where)
     popup.guid, popup.color, popup.step = guid, color, G.selectionStep
     pcall(function()
         UI.setValue('txtSelConfirm', label..' is '..whereTxt..'. Choose '..label..pickNum..'?')
-        UI.setAttribute('btnSelConfirmYes', 'text', '✔  Yes, choose '..name)
+        UI.setAttribute('btnSelConfirmYes', 'text', 'Yes, choose '..name)
         HUD.setDragShown(POPUP_ID, true, color)
     end)
 end
@@ -6008,7 +6151,7 @@ local ABILITY_LABEL = {
     [GUID and GUID.patrician]   = {'Take crown + 1 card per noble district',''},
     -- Rank 5
     [GUID and GUID.bishop]      = {'Gain 1g per religious district',''},
-    [GUID and GUID.abbot]       = {'Gain 1g per religious district','Collect 1g from richest player'},
+    [GUID and GUID.abbot]       = {'Religious income (gold and/or cards)','Collect 1g from richest player'},
     [GUID and GUID.cardinal]    = {'Gain 1 card per religious district',''},
     -- Rank 6
     [GUID and GUID.merchant]    = {'Gain 1g per trade district + bonus 1g',''},
@@ -6894,14 +7037,14 @@ local function setTargetPlayerPanelLayout(mode, optionCount)
     local promptHeight = tall and 50 or 40
     local buttonHeight = tall and 36 or 28
     local spacing = 3
-    local visibleOptions = math.max(0, math.min(8, tonumber(optionCount) or (tall and 8 or 4)))
+    local visibleOptions = math.max(0, math.min(9, tonumber(optionCount) or (tall and 8 or 4)))
     local totalRows = visibleOptions + 1  -- include the Cancel row
     local panelHeight = promptHeight + (totalRows * buttonHeight) + (totalRows * spacing) + 14
 
     UI.setAttribute('pnlTargetPlayer', 'preferredHeight', tostring(panelHeight))
     UI.setAttribute('txtTargetPrompt', 'preferredHeight', tostring(promptHeight))
     UI.setAttribute('txtTargetPrompt', 'fontSize', tall and '10' or '11')
-    for i = 1, 8 do
+    for i = 1, 9 do
         local bid = 'btnPick'..i
         UI.setAttribute(bid, 'fontSize', tall and '10' or '11')
         UI.setAttribute(bid, 'preferredHeight', tostring(buttonHeight))
@@ -7072,7 +7215,7 @@ function onBtnDistrictMuseum(player)
     G.museumHandList = handCards
     G.targeting = 'museum_pick'
     UI.setValue('txtTargetPrompt', 'MUSEUM: Which card to tuck? (+1pt at game end)')
-    for i = 1, 8 do
+    for i = 1, 9 do
         local bid = 'btnPick'..i
         if i <= #handCards then
             UI.setAttribute(bid,'active','true')
@@ -7097,26 +7240,10 @@ function onBtnDistrictArmory(player)
     if requireBlackmailResolved(color, 'using Armory') then return end
     if not hasUnique(color,'Armory') then return end
     if G.armoryUsed then logTo(color,'Armory already used this turn!'); return end
-    G.armoryUsed = true
-    -- Keep cityCosts / Basilica / beautify in sync with the sacrificed Armory.
-    removeDistrictFromCity(color, 'Armory', 3, 'unique')
-    local ap = PLAYER_POS[color]
-    if ap then
-        for _, o in ipairs(getAllObjects()) do
-            pcall(function()
-                if o.getName() == 'Armory' then
-                    local op = o.getPosition()
-                    if math.sqrt((op.x-ap.x)^2+(op.z-ap.z)^2) < 20 then
-                        discardToBottom(o)
-                    end
-                end
-            end)
-        end
-    end
-    logTo(color,'ARMORY: Sacrificed! Now choose which player to destroy a district from.')
+    -- Sacrifice happens only after a district is actually destroyed. Cancel leaves Armory unused.
+    logTo(color,'ARMORY: Choose which player to destroy a district from. Armory is sacrificed when the destroy resolves.')
     G.armoryUser = color
     showPlayerPicker('ARMORY: Destroy a district from which player?','armory_target', false)
-    refreshUniqueAbilityButton(color)
 end
 
 local function countHandDistrictCards(color)
@@ -7333,10 +7460,7 @@ local function playerHasInteractiveDistrictAbility(color)
 end
 
 local function uiButtonIsActive(id)
-    local ok, value = pcall(function() return UI.getAttribute(id, 'active') end)
-    if not ok then return false end
-    value = tostring(value or ''):lower()
-    return value == 'true'
+    return hudIsActive(id)
 end
 
 local function abbotCanCollectFromRichest(color)
@@ -7345,12 +7469,16 @@ local function abbotCanCollectFromRichest(color)
     return richest and richestGold > myGold
 end
 
-local function refreshCharacterAbilityButtons(color)
-    if G.phase ~= 'TURN' or color ~= G.currentColor then return end
+function refreshCharacterAbilityButtons(color)
+    if G.phase ~= 'TURN' then return end
+    local acting = G.currentColor
+    if G.witchResuming and G.witchColor then acting = G.witchColor end
+    if color ~= acting and color ~= G.currentColor then return end
     local guid = G.currentChar
     if guid == GUID.abbot then
         local labels = ABILITY_LABEL[guid] or {}
         local tooltips = ABILITY_TOOLTIP[guid] or {}
+        -- Income and Collect are independent and may be used in either order.
         local canIncome = (not G.abilityUsed) and countDistrictType(color, 'religious') > 0
         local canRichest = (not G.abbotRichUsed) and abbotCanCollectFromRichest(color)
         if labels[1] and labels[1] ~= '' then
@@ -7367,6 +7495,21 @@ local function refreshCharacterAbilityButtons(color)
         end
         btn('btnAbility', canIncome)
         btn('btnAbility2', canRichest)
+    elseif guid == GUID.warlord or guid == GUID.diplomat or guid == GUID.marshal then
+        -- Rank 8: targeting and military income are independent, either order.
+        local labels = ABILITY_LABEL[guid] or {}
+        local a1, a2
+        if guid == GUID.marshal then
+            a1 = not G.abilityUsed; a2 = not G.seizeUsed
+        elseif guid == GUID.warlord then
+            a1 = not G.abilityUsed; a2 = not G.warlordIncomeUsed
+        else
+            a1 = not G.abilityUsed; a2 = not G.diplomatIncomeUsed
+        end
+        if labels[1] and labels[1] ~= '' then UI.setAttribute('btnAbility', 'text', '✨  '..labels[1]) end
+        if labels[2] and labels[2] ~= '' then UI.setAttribute('btnAbility2', 'text', '✨  '..labels[2]) end
+        btn('btnAbility', a1 and true or false)
+        btn('btnAbility2', a2 and true or false)
     end
 end
 
@@ -7668,6 +7811,7 @@ function advanceTurn()
         if stolen > 0 then
             G.gold[e.color] = 0
             G.gold[G.thiefColor] = (G.gold[G.thiefColor] or 0) + stolen
+            notifyAbbotGoldChanged()
             -- Move coins physically
             local tp = PLAYER_POS[e.color]
             local pp = PLAYER_POS[G.thiefColor]
@@ -7929,6 +8073,7 @@ function resumeWitchTurn(e)
     end
     G.hasGathered  = true   -- Witch already gathered during her initial turn; no second gather in resume
     G.abilityUsed  = false
+    G.abbotRichUsed = false
     G.buildCount   = 0
     G.mustDiscard  = 0
     G.mustDiscardShuffle = false
@@ -7991,6 +8136,7 @@ function resumeWitchTurn(e)
     -- Unique district buttons must match the Witch's city, not the bewitched player's.
     -- UI.setAttribute is mirrored across Card / Ribbon / Pill and both themes.
     refreshUniqueAbilityButton(G.witchColor)
+    if refreshCharacterAbilityButtons then refreshCharacterAbilityButtons(G.witchColor) end
     if hudApply then pcall(hudApply) end
     if hudScheduleBodyHeight then hudScheduleBodyHeight() end
 
@@ -8490,15 +8636,15 @@ function refreshArtistPickButtons()
     end
     if needsPaging then
         UI.setAttribute('btnPick7', 'active', 'true')
-        UI.setAttribute('btnPick7', 'text', page > 0 and '◀ Prev page' or '◀ —')
+        UI.setAttribute('btnPick7', 'text', page > 0 and '< Prev page' or '< -')
         UI.setAttribute('btnPick7', 'color', '#AACCEE')
         UI.setAttribute('btnPick7', 'colors', '#223344|#445566|#112233|#223344')
         UI.setAttribute('btnPick8', 'active', 'true')
-        UI.setAttribute('btnPick8', 'text', page < maxPage and 'Next page ▶' or '— ▶')
+        UI.setAttribute('btnPick8', 'text', page < maxPage and 'Next page >' or '- >')
         UI.setAttribute('btnPick8', 'color', '#AACCEE')
         UI.setAttribute('btnPick8', 'colors', '#223344|#445566|#112233|#223344')
     else
-        for i = shown + 1, 8 do
+        for i = shown + 1, 9 do
             UI.setAttribute('btnPick'..i, 'active', 'false')
         end
     end
@@ -8509,19 +8655,27 @@ function hideTargetPanels()
     UI.setAttribute('pnlTargetPlayer', 'active', 'false')
     setTargetPlayerPanelLayout('compact', 4)
     G.targeting = nil
+    -- Bring back any unused rank-8 ability (e.g. Marshal income after a seize)
+    -- before the auto-end check looks at which buttons are live.
+    local cg = G.currentChar
+    if G.phase == 'TURN' and G.currentColor and not isBot(G.currentColor)
+       and (cg == GUID.warlord or cg == GUID.diplomat or cg == GUID.marshal) then
+        pcall(refreshCharacterAbilityButtons, G.currentColor)
+    end
     if HUD.syncTargetingHud then HUD.syncTargetingHud() end
     scheduleAutoEndTurnCheck(G.currentColor, 0.1)
 end
 
 -- Rebuild the player target panel dynamically based on current players
-function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
+function showPlayerPicker(prompt, mode, excludeSelf, excludeColor, includeFn)
     G.targeting = mode
     -- Build the player list
     G.targetPlayerList = {}
     for _, c in ipairs(G.players) do
         local skipSelf = excludeSelf and c == G.currentColor
         local skipOther = excludeColor and c == excludeColor
-        if not skipSelf and not skipOther then
+        local skipFilter = includeFn and not includeFn(c)
+        if not skipSelf and not skipOther and not skipFilter then
             table.insert(G.targetPlayerList, c)
         end
     end
@@ -8530,7 +8684,7 @@ function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
     -- Show prompt text above the buttons
     UI.setValue('txtTargetPrompt', prompt)
     -- Label and enable/disable each pick button based on player list
-    for i = 1, 8 do
+    for i = 1, 9 do
         local bid = 'btnPick'..i
         if i <= n then
             local pc = G.targetPlayerList[i]
@@ -8548,6 +8702,47 @@ function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
     if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
+-- Marshal: districts in target's city the Marshal may seize (cost <= 3 after
+-- Beautify, not the Keep, not a duplicate of one in the Marshal's city).
+-- Empty when the target is the Bishop or has a completed city.
+function marshalSeizableDistricts(marshalColor, target)
+    local out = {}
+    if not target or target == marshalColor or target == G.bishopColor then return out end
+    if (G.citySize[target] or 0) >= cityThreshold() then return out end
+    local myCity = G.cityNames[marshalColor] or {}
+    for name,_ in pairs(G.cityNames[target] or {}) do
+        if DISTRICT_DATA[name] and name ~= 'Keep' and not myCity[name]
+           and BOT.rank8BuildingCost(target, name) <= 3 then
+            table.insert(out, name)
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- Opens the Marshal player picker showing only players with something the
+-- Marshal can actually seize (and afford). Returns false if nobody qualifies.
+function showMarshalPicker(player)
+    local me = player.color
+    local gold = G.gold[me] or 0
+    local function seizable(c)
+        for _, name in ipairs(marshalSeizableDistricts(me, c)) do
+            if BOT.rank8MarshalPay(c, name) <= gold then return true end
+        end
+        return false
+    end
+    local any = false
+    for _, c in ipairs(G.players) do
+        if c ~= me and seizable(c) then any = true; break end
+    end
+    if not any then
+        logTo(me, 'MARSHAL: No player has a district you can seize right now. Your Seize is not used.')
+        return false
+    end
+    showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true, nil, seizable)
+    return true
+end
+
 -- Show the player-picker panel repurposed as a district-type picker.
 -- Buttons are labelled and colour-coded by district type (1-5).
 local DTYPE_LABELS = {
@@ -8561,7 +8756,7 @@ function showTypePicker(prompt, mode)
     G.targeting = mode
     setTargetPlayerPanelLayout('compact', #DTYPE_LABELS)
     UI.setValue('txtTargetPrompt', prompt)
-    for i = 1, 8 do
+    for i = 1, 9 do
         local bid = 'btnPick'..i
         if i <= #DTYPE_LABELS then
             local d = DTYPE_LABELS[i]
@@ -8636,7 +8831,35 @@ function onTargetCancel(player)
     else
         logTo(player.color, 'Targeting cancelled.')
     end
-    -- Restore ability buttons
+    -- Cancel never consumes a targeting ability. Clear any half-finished pick state.
+    G.abbotTotal = nil
+    G.spyData = nil
+    G.blackmailReal = nil
+    G.blackmailRealRank = nil
+    G.destroyTarget = nil
+    G.warlordDistrictList = nil
+    G.seizeTarget = nil
+    G.marshalDistrictList = nil
+    G.diplomatTarget = nil
+    G.diplomatMyDistrict = nil
+    G.diplomatMyList = nil
+    G.diplomatTheirList = nil
+    G.emperorTarget = nil
+    G.armoryTarget = nil
+    G.armoryDistrictList = nil
+    G.armoryUser = nil
+    if not G.wizardPeeking then
+        G.wizardFreeBuilds = 0
+        G.wizardBorrowedFrom = nil
+    end
+    if G.currentChar == GUID.magistrate and not G.abilityUsed then
+        G.warrantedChar = nil
+        G.warrantedRank = nil
+        G.warrantBlankRanks = nil
+        G.warrantBuilds = nil
+    end
+    -- Restore ability buttons. Abbot income/collect stay independent and
+    -- Collect is shown only while the Abbot is not among the richest.
     local e = G.turnOrder[G.turnStep]
     if e then
         local labels = ABILITY_LABEL[e.guid]
@@ -8647,6 +8870,9 @@ function onTargetCancel(player)
             if labels[2] and labels[2] ~= '' then
                 UI.setAttribute('btnAbility2','text','✨  '..labels[2]); btn('btnAbility2',true)
             end
+        end
+        if e.guid == GUID.abbot and refreshCharacterAbilityButtons then
+            refreshCharacterAbilityButtons(player.color)
         end
     end
 end
@@ -8716,7 +8942,7 @@ function showThievesDenPicker()
     end
 
     -- Hide unused slots
-    for i = btnIdx, 8 do UI.setAttribute('btnPick'..i, 'active', 'false') end
+    for i = btnIdx, 9 do UI.setAttribute('btnPick'..i, 'active', 'false') end
 
     UI.setAttribute('pnlTarget',       'active', 'false')
     UI.setAttribute('pnlTargetPlayer', 'active', 'true')
@@ -8881,6 +9107,7 @@ function handleRankPick(player, rank)
             return
         end
         G.killedChar = target
+        G.abilityUsed = true
         logTo(player.color,'ASSASSIN: Rank '..rank..' ('..CHAR_NAME[target]..') will be killed this round. Their turn will be skipped.')
         debugLog(player.color..' (Assassin) used their ability.')
 
@@ -8948,6 +9175,7 @@ function handleRankPick(player, rank)
         end
         G.robbedChar = target
         G.thiefColor = player.color
+        G.abilityUsed = true
         logTo(player.color,'THIEF: Will rob rank '..rank..' ('..CHAR_NAME[target]..') when they are revealed.')
         debugLog(player.color..' (Thief) used their ability.')
 
@@ -9097,7 +9325,7 @@ function handleRankPick(player, rank)
         G.armoryDistrictList = districts
         G.targeting = 'armory_district'
         UI.setValue('txtTargetPrompt','ARMORY: Destroy which district in '..aTarget.."'s city?")
-        for i=1,8 do
+        for i=1,9 do
             local bid = 'btnPick'..i
             if i <= #districts then
                 local dname = districts[i]
@@ -9126,8 +9354,25 @@ function handleRankPick(player, rank)
             logTo(player.color,'Could not find a built '..distName..' in '..aTarget.."'s city.")
             return
         end
+        local color = player.color
+        G.armoryUsed = true
+        removeDistrictFromCity(color, 'Armory', 3, 'unique')
+        local ap = PLAYER_POS[color]
+        if ap then
+            for _, o in ipairs(getAllObjects()) do
+                pcall(function()
+                    if o.getName() == 'Armory' then
+                        local op = o.getPosition()
+                        if math.sqrt((op.x-ap.x)^2+(op.z-ap.z)^2) < 20 then
+                            discardToBottom(o)
+                        end
+                    end
+                end)
+            end
+        end
         removeDistrictFromCity(aTarget, distName, dCost, dType)
         discardToBottom(districtCard)
+        if refreshUniqueAbilityButton then refreshUniqueAbilityButton(color) end
         logTo(aTarget,'Armory destroyed your '..distName..'.')
         printToAll('💥 Armory ('..player.color..') destroyed '..aTarget.."'s "..distName..'!',{1,0.5,0.3})
         updateGoldUI()
@@ -9213,6 +9458,7 @@ function handleRankPick(player, rank)
         printToAll('🖤  Blackmailer ('..player.color..') has placed 2 threat tokens face-down on character ranks.',{0.7,0.4,0.9})
         -- NOTE: real/fake targets deliberately NOT logged publicly — that would spoil the bluff
         G.blackmailRealChar = G.blackmailReal   -- keep for reveal announcement
+        G.abilityUsed = true
         G.blackmailReal = nil; G.blackmailRealRank = nil
 
     elseif mode == 'magistrate_warrant' then
@@ -9337,6 +9583,7 @@ function handleRankPick(player, rank)
         end
 
         G.warrantBlankRanks = nil
+        G.abilityUsed = true
         logTo(player.color, 'MAGISTRATE: All 3 warrants shuffled face-down and placed. Only you know which rank bears the signed warrant (rank '..G.warrantedRank..').')
         printToAll('📜  Magistrate ('..player.color..') has placed 3 warrant tokens face-down on character ranks.',{0.9,0.8,0.5})
         -- NOTE: signed warrant rank deliberately NOT logged publicly — that would spoil the bluff
@@ -9370,6 +9617,8 @@ function handleRankPick(player, rank)
             logTo(player.color, 'WIZARD: '..wTarget..' has no district cards in hand.')
             return
         end
+        G.abilityUsed = true
+        G.wizardFreeBuilds = 1
         local myPos = PLAYER_POS[player.color]
         G.wizardBorrowedFrom = wTarget
         G.wizardBorrower = player.color
@@ -9441,6 +9690,7 @@ function handleRankPick(player, rank)
         if goldTake > 0 then takeGold(spyTarget, goldTake); giveGold(player.color, goldTake) end
         local deck = findDistrictDeck()
         if deck and count > 0 then deck.deal(count, player.color) end
+        G.abilityUsed = true
         logTo(player.color, 'SPY: '..spyTarget.." had "..#hand.." cards; "..count.." matched "..dtype..". Took "..goldTake.."g and drew "..count.." card(s).")
         logTo(spyTarget, 'Spy ('..player.color..') found '..count..' '..dtype..' card(s) in your hand. Took '..goldTake..'g and drew '..count..' card(s).')
 
@@ -9500,7 +9750,7 @@ function handleRankPick(player, rank)
         -- Show two clearly named buttons instead of rank numbers
         G.targeting = 'emperor_resource'
         UI.setValue('txtTargetPrompt', 'EMPEROR: Take from '..empTarget..'?')
-        for i = 1, 8 do
+        for i = 1, 9 do
             local bid = 'btnPick'..i
             if i == 1 then
                 UI.setAttribute(bid,'active','true')
@@ -9524,6 +9774,10 @@ function handleRankPick(player, rank)
         local empTarget = G.emperorTarget
         if not empTarget then return end
         G.emperorTarget = nil
+        G.abilityUsed = true
+        local income = countDistrictType(player.color,'noble')
+        if income > 0 then giveGold(player.color, income) end
+        logTo(player.color, 'EMPEROR: Gained '..income..'g from noble districts.')
         for i,c in ipairs(G.players) do
             if c == empTarget then G.crownIndex = i; break end
         end
@@ -9598,7 +9852,7 @@ function handleRankPick(player, rank)
         G.targeting = 'warlord_district'
         setTargetPlayerPanelLayout('district', #districts)
         UI.setValue('txtTargetPrompt','WARLORD: Choose a district in '..wTarget.."'s city.")
-        for i=1,8 do
+        for i=1,9 do
             local bid = 'btnPick'..i
             if i <= #districts then
                 local dname = districts[i]
@@ -9641,6 +9895,7 @@ function handleRankPick(player, rank)
             return
         end
         if pay > 0 then takeGold(player.color, pay) end
+        G.abilityUsed = true
         local dType = ddata[2] or 'unknown'
         local prevWarlordVictimScore = G.cityScore[wTarget] or 0
         removeDistrictFromCity(wTarget, distName, dCost, dType)
@@ -9658,13 +9913,13 @@ function handleRankPick(player, rank)
         if not mTarget then return end
         if mTarget == G.bishopColor then
             logTo(player.color,'Cannot target the Bishop\'s districts! Choose a different player.')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         -- Cannot seize from a completed city
         if (G.citySize[mTarget] or 0) >= cityThreshold() then
             logTo(player.color, mTarget..'\'s city is complete — Marshal cannot seize from a completed city!')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         -- Build list of target's districts with building cost ≤ 3, excluding Keep
@@ -9686,7 +9941,7 @@ function handleRankPick(player, rank)
         table.sort(eligible)
         if #eligible == 0 then
             logTo(player.color, mTarget..' has no districts costing 3 or less that you can seize! Choose a different player.')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         G.seizeTarget = mTarget
@@ -9694,14 +9949,14 @@ function handleRankPick(player, rank)
         G.targeting = 'marshal_district'
         setTargetPlayerPanelLayout('district', #eligible)
         UI.setValue('txtTargetPrompt', 'MARSHAL: Choose a district to seize from '..mTarget.."'s city.")
-        for i=1,8 do
+        for i=1,9 do
             local bid = 'btnPick'..i
             if i <= #eligible then
                 local dname = eligible[i]
                 local dcost = BOT.rank8MarshalPay(mTarget, dname)
                 local canAfford = (G.gold[player.color] or 0) >= dcost
                 UI.setAttribute(bid,'active','true')
-                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, 'Pay '..dcost..'g'..(canAfford and '' or ' ✗')))
+                UI.setAttribute(bid,'text', formatDistrictChoiceLabel(dname, 'Pay '..dcost..'g'..(canAfford and '' or ' x')))
                 UI.setAttribute(bid,'color', canAfford and 'white' or '#888888')
                 UI.setAttribute(bid,'colors', canAfford and '#1A5E20|#27AE60|#0D3B13|#1A5E20'
                                                           or '#444444|#666666|#222222|#444444')
@@ -9739,6 +9994,7 @@ function handleRankPick(player, rank)
         end
         -- Pay the district's building cost (plus Great Wall) to the target player
         if cost > 0 then takeGold(player.color, cost); giveGold(mTarget, cost) end
+        G.seizeUsed = true
         -- Museum cards stay with the Museum; transfer before removal so they are not discarded.
         if distName == 'Museum' then transferMuseumCards(mTarget, player.color) end
         -- Remove district from source city, add to Marshal's city. Score uses printed cost.
@@ -9806,7 +10062,7 @@ function handleRankPick(player, rank)
         G.targeting = 'diplomat_mydistrict'
         setTargetPlayerPanelLayout('district', #myDistricts)
         UI.setValue('txtTargetPrompt','DIPLOMAT: Which of YOUR districts to give away?')
-        for i=1,8 do
+        for i=1,9 do
             local bid = 'btnPick'..i
             if i <= #myDistricts then
                 local dname = myDistricts[i]
@@ -9847,7 +10103,7 @@ function handleRankPick(player, rank)
         G.targeting = 'diplomat_theirdistrict'
         setTargetPlayerPanelLayout('district', #theirDistricts)
         UI.setValue('txtTargetPrompt','DIPLOMAT: Which of '..dTarget.."'s districts to take?")
-        for i=1,8 do
+        for i=1,9 do
             local bid = 'btnPick'..i
             if i <= #theirDistricts then
                 local dname = theirDistricts[i]
@@ -9915,6 +10171,7 @@ function handleRankPick(player, rank)
         end
 
         hideTargetPanels()
+        G.abilityUsed = true
 
         -- Pay the cost difference
         if diff > 0 then
@@ -10009,7 +10266,7 @@ function handleRankPick(player, rank)
             local c2name = CHAR_NAME[ownerChar2] or '?'
             local r1 = CHAR_RANK[G.chosenBy[owner]] or '?'
             local r2 = CHAR_RANK[ownerChar2] or '?'
-            for i = 1, 8 do UI.setAttribute('btnPick'..i,'active','false') end
+            for i = 1, 9 do UI.setAttribute('btnPick'..i,'active','false') end
             UI.setAttribute('btnPick1','active','true')
             UI.setAttribute('btnPick1','text', c1name..' (rank '..r1..')')
             UI.setAttribute('btnPick1','color','white')
@@ -10189,7 +10446,7 @@ function handleRankPick(player, rank)
         -- Show card pick panel
         local remaining = borrow
         UI.setValue('txtTargetPrompt', 'CARDINAL: Choose card 1 of '..borrow..' to give to '..cTarget..' (you borrow '..borrow..'g):')
-        for i = 1, 8 do
+        for i = 1, 9 do
             local bid = 'btnPick'..i
             if i <= #districtCardsInHand then
                 local entry = districtCardsInHand[i]
@@ -10232,7 +10489,7 @@ function handleRankPick(player, rank)
             end
             G.cardinalHandCards = remaining  -- update list for next pick
             UI.setValue('txtTargetPrompt', 'CARDINAL: Choose card '..(picked+1)..' of '..needed..' to give to '..cTarget..':')
-            for i = 1, 8 do
+            for i = 1, 9 do
                 local bid = 'btnPick'..i
                 if i <= #remaining then
                     local e  = remaining[i]
@@ -10360,8 +10617,12 @@ function handleRankPick(player, rank)
         local total = G.abbotTotal or countDistrictType(player.color,'religious')
         local gold  = rank - 1
         local cards = total - gold
+        if gold < 0 or gold > total then
+            logTo(player.color, 'ABBOT: Invalid income combination.')
+            return
+        end
         G.abbotTotal = nil
-        if gold < 0 then gold = 0 end
+        G.abilityUsed = true
         if cards < 0 then cards = 0 end
         hideTargetPanels()
         if gold > 0 then giveGold(player.color, gold) end
@@ -10404,6 +10665,7 @@ function handleRankPick(player, rank)
         -- Decrement gold count directly (don't return coin to bowl — it goes on the card)
         G.gold[player.color] = (G.gold[player.color] or 0) - 1
         updateGoldUI()
+        notifyAbbotGoldChanged()
         -- Find the district card in the player's city and place the coin on top of it
         local pp = PLAYER_POS[player.color]
         local distCard = nil
@@ -10668,7 +10930,7 @@ function promptBlackmailerReveal(blackmailerColor, refusedColor)
     UI.setAttribute('btnPick2','active','true')
     UI.setAttribute('btnPick2','text','Pass (leave face-down)')
     UI.setAttribute('btnPick2','colors','#333355|#5555AA|#222244|#333355')
-    for i = 3, 8 do UI.setAttribute('btnPick'..i,'active','false') end
+    for i = 3, 9 do UI.setAttribute('btnPick'..i,'active','false') end
     UI.setAttribute('pnlTarget','active','false')
     UI.setAttribute('pnlTargetPlayer','active','true')
     if HUD.syncTargetingHud then HUD.syncTargetingHud() end
@@ -10773,35 +11035,29 @@ function onBtnAbility(player)
     -- ── Rank 1 ──
     if guid == GUID.assassin then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         showRankPicker('ASSASSIN: Kill which rank?', 'kill')
 
     elseif guid == GUID.witch then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
         if not G.hasGathered then logTo(player.color,'WITCH: Gather resources first, then bewitch a character.'); return end
-        G.abilityUsed = true
         showRankPicker('WITCH: Bewitch which rank?', 'bewitch')
 
     elseif guid == GUID.magistrate then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         showRankPicker('MAGISTRATE: Place the SIGNED warrant on which rank? Blanks go on two other ranks. Warrants stay face-down until you confiscate a paid build.', 'magistrate_warrant')
 
     -- ── Rank 2 ──
     elseif guid == GUID.thief then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         showRankPicker('THIEF: Rob which rank? (taken when revealed)', 'rob')
 
     elseif guid == GUID.spy then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         G.spyData = { color=player.color }
         showPlayerPicker('SPY: Spy on which player?', 'spy_target', true)
 
     elseif guid == GUID.blackmailer then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         G.blackmailerColor = player.color
         G.blackmailTargets = {}
         logTo(player.color,
@@ -10818,8 +11074,6 @@ function onBtnAbility(player)
 
     elseif guid == GUID.wizard then
         if G.abilityUsed then logTo(player.color,'Ability already used this turn!'); return end
-        G.abilityUsed = true
-        G.wizardFreeBuilds = 1
         showPlayerPicker('WIZARD: Look at whose hand?', 'wizard_target', true)
 
     elseif guid == GUID.seer then
@@ -10913,10 +11167,6 @@ function onBtnAbility(player)
 
     elseif guid == GUID.emperor then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
-        local income = countDistrictType(player.color,'noble')
-        if income > 0 then giveGold(player.color, income) end
-        logTo(player.color, 'EMPEROR: Gained '..income..'g from noble districts.')
         showPlayerPicker('EMPEROR: Give crown to which player?', 'emperor_target', true, G.players[G.crownIndex])
 
     elseif guid == GUID.patrician then
@@ -10950,14 +11200,15 @@ function onBtnAbility(player)
 
     elseif guid == GUID.abbot then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         local relig = countDistrictType(player.color,'religious')
         if relig == 0 then logTo(player.color,'No religious districts to gain income from.'); return end
-        -- Show one button per possible gold/card split (no rank numbers)
+        -- Declare the gold/card combination before taking either resource.
+        -- Income stays available until a combination is chosen; Cancel does not consume it.
         G.abbotTotal = relig
         G.targeting = 'abbot_income'
-        UI.setValue('txtTargetPrompt','ABBOT: Choose how to collect '..relig..' income from religious districts:')
-        for i=1,8 do
+        setTargetPlayerPanelLayout('compact', math.min(9, relig + 1))
+        UI.setValue('txtTargetPrompt','ABBOT: Declare income from '..relig..' religious district'..(relig~=1 and 's' or '')..' (gold and/or cards):')
+        for i=1,9 do
             local bid = 'btnPick'..i
             local gold = i - 1  -- 0-indexed: button 1 = 0g/all cards, button 2 = 1g, etc.
             if gold <= relig then
@@ -10966,9 +11217,9 @@ function onBtnAbility(player)
                 if gold == 0 then
                     label = cards..' card'..(cards~=1 and 's' or '')
                 elseif cards == 0 then
-                    label = gold..'g'
+                    label = gold..' gold'
                 else
-                    label = gold..'g + '..cards..' card'..(cards~=1 and 's' or '')
+                    label = gold..' gold + '..cards..' card'..(cards~=1 and 's' or '')
                 end
                 UI.setAttribute(bid,'active','true')
                 UI.setAttribute(bid,'text', label)
@@ -10980,6 +11231,7 @@ function onBtnAbility(player)
         end
         UI.setAttribute('pnlTarget','active','false')
         UI.setAttribute('pnlTargetPlayer','active','true')
+        if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 
     elseif guid == GUID.cardinal then
         -- Ability 1: draw cards equal to religious districts (always usable once per turn)
@@ -11057,12 +11309,10 @@ function onBtnAbility(player)
     -- ── Rank 8 ──
     elseif guid == GUID.warlord then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         showPlayerPicker('WARLORD: Destroy a district of which player?', 'warlord_target', false)
 
     elseif guid == GUID.diplomat then
         if G.abilityUsed then logTo(player.color,'Already used!'); return end
-        G.abilityUsed = true
         showPlayerPicker('DIPLOMAT: Swap a district with which player?', 'diplomat_target', true)
 
     elseif guid == GUID.marshal then
@@ -11155,6 +11405,7 @@ function onBtnAbility(player)
             if collected > 0 then
                 G.taxGold = 0
                 G.gold[player.color] = (G.gold[player.color] or 0) + collected
+                notifyAbbotGoldChanged()
                 for i, coin in ipairs(coinsNear) do
                     pcall(function()
                         G.lockedCoins = G.lockedCoins or {}
@@ -11181,6 +11432,7 @@ function onBtnAbility(player)
                 G.gold[player.color] = (G.gold[player.color] or 0) + collected
                 if pp then takeFromBowl({x=pp.x, y=pp.y, z=pp.z-4}, collected) end
                 updateGoldUI()
+                notifyAbbotGoldChanged()
                 logTo(player.color, 'TAX COLLECTOR: Collected '..collected..'g from the tax plate!')
             else
                 logTo(player.color, 'TAX COLLECTOR: No gold on the tax plate yet.')
@@ -11274,20 +11526,19 @@ function onBtnAbility2(player)
         end
 
     elseif guid == GUID.abbot then
-        -- Ability 2: receive 1g from the richest other player (once per turn)
+        -- Ability 2: receive 1g from the richest other player (once per turn).
+        -- Consume the use only after gold actually moves, or after a tied player is picked.
         if G.abbotRichUsed then logTo(player.color,'ABBOT: Already collected from richest this turn!'); return end
-        G.abbotRichUsed = true
         local richest, richestGold = richestPlayer(player.color)
         local myGold = G.gold[player.color] or 0
         if richest and richestGold > myGold then
             local tied = richestPlayersTied(player.color)
             if #tied > 1 then
-                G.abbotRichUsed = false -- wait until a tied player is chosen
                 G.targetPlayerList = tied
                 G.targeting = 'abbot_richest'
                 setTargetPlayerPanelLayout('compact', #tied)
                 UI.setValue('txtTargetPrompt', 'ABBOT: Tied richest players — choose who gives 1g:')
-                for i = 1, 8 do
+                for i = 1, 9 do
                     local bid = 'btnPick'..i
                     if i <= #tied then
                         UI.setAttribute(bid,'active','true')
@@ -11305,10 +11556,11 @@ function onBtnAbility2(player)
             end
             takeGold(richest, 1)
             giveGold(player.color, 1)
+            G.abbotRichUsed = true
             logTo(player.color, 'ABBOT: Received 1g from '..richest..' ('..richestGold..'g — richest player).')
             logTo(richest, 'Abbot ('..player.color..') collected 1g from you (richest player).')
         elseif richest and richestGold <= myGold then
-            logTo(player.color, 'ABBOT: You have equal or more gold than the richest other player — cannot use this ability.')
+            logTo(player.color, 'ABBOT: You are among the richest players — you do not receive gold. Spend gold first if you want to collect later this turn.')
         else
             logTo(player.color, 'ABBOT: No other player has any gold.')
         end
@@ -11332,8 +11584,7 @@ function onBtnAbility2(player)
 
     elseif guid == GUID.marshal then
         if G.seizeUsed then logTo(player.color,'Already seized a district this turn!'); return end
-        G.seizeUsed = true
-        showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+        showMarshalPicker(player)
 
     elseif guid == GUID.artist then
         -- Ability 2 for artist: same as ability 1 (second beautify)
@@ -11608,7 +11859,7 @@ function showMagistrateConfiscatePicker(pending)
     UI.setAttribute('btnPick2','text','Leave warrant face-down')
     UI.setAttribute('btnPick2','color','white')
     UI.setAttribute('btnPick2','colors','#333355|#5566AA|#222233|#333355')
-    for i = 3, 8 do
+    for i = 3, 9 do
         UI.setAttribute('btnPick'..i,'active','false')
     end
     UI.setAttribute('pnlTarget','active','false')
@@ -11928,7 +12179,7 @@ function onDistrictBuilt(districtData)
         G.targeting = 'framework_choice'
         setTargetPlayerPanelLayout('compact', 2)
         UI.setValue('txtTargetPrompt', 'FRAMEWORK: Destroy Framework to build '..distName..' for free?')
-        for i = 1, 8 do
+        for i = 1, 9 do
             local bid = 'btnPick'..i
             if i == 1 then
                 UI.setAttribute(bid,'active','true')
@@ -12436,7 +12687,7 @@ function endGame()
     UI.setAttribute('pnlTarget', 'active', 'false')
     UI.setAttribute('pnlTargetPlayer', 'active', 'false')
     if clearTurnTimer then pcall(clearTurnTimer) end
-    UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
+    UI.setValue('btnBotsToggle', '🤖  Manage Bots  v')
     UI.setValue('btnStart','↺  Play Again')
     G.starting = false
     G.phase='SETUP'
@@ -12814,7 +13065,7 @@ function onObjectDrop(player_color, dropped_object)
                 -- Build named buttons for each sacrificeable district + a "Pay normally" option
                 local maxSlot = math.min(#available, 7)  -- leave slot 8 for "Pay normally"
                 UI.setValue('txtTargetPrompt','NECROPOLIS: Sacrifice a district (free) or pay '..buildCost..'g?')
-                for i=1,8 do
+                for i=1,9 do
                     local bid = 'btnPick'..i
                     if i <= maxSlot then
                         local nm = available[i]
@@ -12964,6 +13215,7 @@ function onObjectDrop(player_color, dropped_object)
             G.gold[nearest]    = (G.gold[nearest] or 0) + 1
             G.recentDrops[guid] = now
             updateGoldUI()
+            notifyAbbotGoldChanged()
             logTo(player_color, 'Gold: -1g '..fromPlayer..' → +1g '..nearest..
                   '. ('..fromPlayer..': '..(G.gold[fromPlayer])..'g, '..nearest..': '..(G.gold[nearest])..'g)')
         else
@@ -12971,6 +13223,7 @@ function onObjectDrop(player_color, dropped_object)
             G.gold[nearest] = (G.gold[nearest] or 0) + 1
             G.recentDrops[guid] = now
             updateGoldUI()
+            notifyAbbotGoldChanged()
             logTo(player_color, '+1g to '..nearest..'. Total: '..G.gold[nearest]..'g')
         end
     elseif nearBowl then
@@ -12979,6 +13232,7 @@ function onObjectDrop(player_color, dropped_object)
             G.gold[fromPlayer] = math.max(0, (G.gold[fromPlayer] or 0) - 1)
             G.recentDrops[guid] = now
             updateGoldUI()
+            notifyAbbotGoldChanged()
             logTo(player_color, '-1g from '..fromPlayer..' (returned to bowl). Total: '..G.gold[fromPlayer]..'g')
         end
     end
@@ -13856,7 +14110,6 @@ local function tickTurnTimer(token)
             UI.setAttribute('txtTurnTimer', 'color', '#FFCC66')
         end
     end)
-    if hudRefreshHeader then hudRefreshHeader() end
     if remaining <= 0 then
         onTurnTimerExpired(token, G.turnTimerContext, color)
         return
@@ -13954,23 +14207,31 @@ end
 HUD_BODY_MIN = 220
 HUD_BODY_ROWS = {
     { 'txtPhase', 18 }, { 'hudRowRoundCrown', 16 }, { 'txtMode', 16 },
-    { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 43 },
+    { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 18 },
     { 'btnReady', 36 }, { 'btnGold', 32 }, { 'btnDraw', 32 }, { 'btnEnd', 32 },
     { 'txtTurnTimer', 20 }, { 'hudSec2', 64 }, { 'txtGold', 20 },
     { 'btnAbility', 32 }, { 'btnAbility2', 32 }, { 'btnUniqueAbility', 30 },
     { 'btnDistrictLab', 30 }, { 'btnDistrictMuseum', 30 }, { 'btnDistrictArmory', 30 },
-    { 'pnlTarget', 142 }, { 'pnlTargetPlayer', 230 }, { 'txtStatus', 40 },
+    { 'pnlTarget', 142 }, { 'pnlTargetPlayer', 258 }, { 'txtStatus', 40 },
+    { 'hudSecFeedback', 22 },
 }
 HUD_BODY_SPACING, HUD_BODY_PADDING = 3, 8 + 8 + 4   -- spacing, top+bottom+slack
 
 function hudAttr(id, attr)
-    local ok, v = pcall(function() return UI.getAttribute(id, attr) end)
-    if ok then return v end
-    return nil
+    return HUD.cachedAttr(id, attr, nil)
 end
 
 function hudIsActive(id)
-    return tostring(hudAttr(id, 'active') or ''):lower() ~= 'false'
+    if HUD.activeState and HUD.activeState[id] ~= nil then
+        return HUD.activeState[id] and true or false
+    end
+    local cached = HUD.cachedAttr(id, 'active', nil)
+    if cached ~= nil then
+        cached = tostring(cached):lower()
+        return cached ~= 'false' and cached ~= '0'
+    end
+    -- Unknown ids keep the TTS default of active until Lua writes otherwise.
+    return true
 end
 
 function HUD.refreshBodyHeightForPrefix(prefix)
@@ -13979,7 +14240,7 @@ function HUD.refreshBodyHeightForPrefix(prefix)
     for _, row in ipairs(HUD_BODY_ROWS) do
         local id = HUD.xid(prefix, row[1])
         if hudIsActive(id) then
-            total = total + (tonumber(hudAttr(id, 'preferredHeight')) or row[2])
+            total = total + (tonumber(HUD.cachedAttr(id, 'preferredHeight', row[2])) or row[2])
             rows = rows + 1
         end
     end
@@ -14003,18 +14264,18 @@ function hudRefreshBodyHeight()
     HUD.refreshBodyHeightForPrefix('md_')
     if HUD.refreshPillDock then pcall(HUD.refreshPillDock) end
     if HUD.refreshRibbonDrawer then pcall(HUD.refreshRibbonDrawer) end
+    if HUD.refreshRibbonBar then pcall(HUD.refreshRibbonBar) end
     if HUD.refreshRibbonCompact then pcall(HUD.refreshRibbonCompact) end
-    if HUD.syncTargetingHud then HUD.syncTargetingHud() end
 end
 
--- Coalesce bursts of btn() calls into one measurement next frame. A slow
--- poll backs this up for the many direct UI.setAttribute(...,'active') sites.
+-- Coalesce bursts of visibility / preferredHeight writes into one measurement
+-- next frame. Direct UI.setAttribute(...,'active') sites go through the HUD
+-- cache wrapper, which schedules this same refresh.
 function hudScheduleBodyHeight()
     if HUD.pending then return end
     HUD.pending = true
     Wait.frames(function() hudRefreshBodyHeight() end, 1)
 end
-Wait.time(function() hudRefreshBodyHeight() end, 0.5, -1)
 
 function hudSetFlag(bucket, player, value)
     local c = player and player.color
@@ -14132,10 +14393,10 @@ end
 
 -- Show/hide the in-game bot panel and sync toggle states
 function onBtnBotsToggle(player)
-    local current = UI.getAttribute('pnlBotsGame', 'active')
+    local current = hudIsActive('pnlBotsGame') and 'true' or 'false'
     if current == 'true' then
         UI.setAttribute('pnlBotsGame', 'active', 'false')
-        UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▾')
+        UI.setValue('btnBotsToggle', '🤖  Manage Bots  v')
         if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     else
         -- Sync all toggle states from G.bots before showing
@@ -14147,7 +14408,7 @@ function onBtnBotsToggle(player)
         end
         if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
         UI.setAttribute('pnlBotsGame', 'active', 'true')
-        UI.setValue('btnBotsToggle', '🤖  Manage Bots  ▴')
+        UI.setValue('btnBotsToggle', '🤖  Manage Bots  ^')
         if hudScheduleBodyHeight then hudScheduleBodyHeight() end
     end
 end
@@ -15031,10 +15292,28 @@ local function botExecuteBuild(color, build, onDone)
     end, 0.3)
 end
 
+function botAbbotTryCollect(color)
+    if G.currentChar ~= GUID.abbot then return false end
+    if G.abbotRichUsed then return false end
+    if not color then return false end
+    local richest, richestGold = richestPlayer(color)
+    local myGold = G.gold[color] or 0
+    if not (richest and richestGold > myGold) then return false end
+    local tied = richestPlayersTied(color)
+    if #tied > 1 then richest = tied[math.random(#tied)] end
+    takeGold(richest, 1)
+    giveGold(color, 1)
+    G.abbotRichUsed = true
+    logTo(richest, 'Abbot ('..color..') collected 1g from you (richest player).')
+    logTo(color, '[BOT] Abbot collected 1g from '..richest..'.')
+    return true
+end
+
 local function botBuildAndEnd(color)
     -- Build recursively until the bot runs out of legal builds, then end the turn.
     -- This lets Architect / Trader / Scholar / Seer actually spend their extra builds.
     local function finishTurn()
+        if botAbbotTryCollect then botAbbotTryCollect(color) end
         Wait.time(function() botEndTurn(color) end, 0.4)
     end
 
@@ -16668,31 +16947,23 @@ local function botDoCharacterAbility(color, onDone)
 
     elseif guid == GUID.abbot then
         local inc = countDistrictType(color,'religious')
-        local bestGold, bestCards, bestScore = 0, inc, -math.huge
-        for gold = 0, inc do
-            local cards = inc - gold
-            local score = cards * 4 + gold * 3
-            if botEstimateBuildValue(color, gold) > botEstimateBuildValue(color, 0) then score = score + 8 end
-            if score > bestScore then
-                bestGold = gold
-                bestCards = cards
-                bestScore = score
-            end
-        end
+        local handN = #(botGetHand(color) or {})
+        -- Low hand: take cards. Otherwise take gold so later builds stay funded.
+        local bestCards = (handN <= 2) and inc or 0
+        local bestGold = inc - bestCards
         if bestGold > 0 then giveGold(color, bestGold) end
         local deck = findDistrictDeck()
         if bestCards > 0 and deck then deck.deal(bestCards, color) end
-        local richest, richestGold = richestPlayer(color)
-        local myGold = G.gold[color] or 0
-        if richest and richestGold > myGold and not G.abbotRichUsed then
-            local tied = richestPlayersTied(color)
-            if #tied > 1 then richest = tied[math.random(#tied)] end
-            takeGold(richest, 1)
-            giveGold(color, 1)
-            G.abbotRichUsed = true
-            logTo(richest, 'Abbot ('..color..') collected 1g from you (richest player).')
+        -- Collect is deferred until after builds so the bot can spend first
+        -- and become eligible ("at any point during your turn").
+        if inc > 0 then
+            logTo(color,'[BOT] Abbot: '..bestGold..'g and '..bestCards..' card(s) from religious districts.')
+        else
+            logTo(color,'[BOT] Abbot: no religious income this turn.')
         end
-        logTo(color,'[BOT] Abbot: '..bestGold..'g and '..bestCards..' card(s) from religious districts.')
+        -- If already eligible, collect now so the extra gold can fund a build.
+        -- If currently richest, finishTurn collects after spending.
+        if botAbbotTryCollect then botAbbotTryCollect(color) end
         Wait.time(onDone, 0.3)
 
     elseif guid == GUID.cardinal then
@@ -17050,6 +17321,7 @@ local function botDoCharacterAbility(color, onDone)
             -- Beautify gold stays on the district, so do not send a coin back to the bowl first.
             G.gold[color] = (G.gold[color] or 0) - 1
             updateGoldUI()
+            notifyAbbotGoldChanged()
             nBeautified = nBeautified + 1
             local districtCard = findDistrictCardInCity(color, c.name)
             if districtCard then
@@ -17539,5 +17811,5 @@ function onLoad(saved_data)
     if setupHubApplyTab then setupHubApplyTab() end
     if hudShowPickerForSeated then hudShowPickerForSeated() end
     if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
-    log(' loaded. Workshop homes snapshotted for Reset Table. Configure the cast, then Start Game.')
+    log('loaded. '..BUILD_LABEL..'. Workshop homes snapshotted for Reset Table. Configure the cast, then Start Game.')
 end

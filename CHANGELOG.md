@@ -2,6 +2,15 @@
 
 Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfiles/filedetails/?id=2186767639) (`2186767639`)
 
+## Unreleased — HUD performance, ribbon abilities, and Abbot rules
+
+- Removed the 0.5s HUD height poll. Visibility and layout now refresh only when something changes, with a Lua-side attribute cache so identical `UI.setAttribute` writes are skipped. Idle HUD `setAttribute` traffic dropped from 108 calls/second to 0 in the harness.
+- Compact ribbon shows the current ability and unique-district buttons on the bar next to End, with short labels. Targeting, Blackmail Reveal/Pass, and Abbot income open a centred draggable popup instead of expanding the drawer. Card and Pill layouts keep their in-panel pickers.
+- Abbot Collect is consumed only after gold is transferred or a tied richest player is chosen. Spending gold later in the turn can make Collect available. Income and Collect are independent. Income asks for a gold/card combination, including School of Magic as religious. Cardinal is unchanged.
+- Bug and Feature sit on the last row of every HUD layout and theme that shows them. Debug, timer, and bot controls keep their current order.
+- Cancelling a targeting popup no longer consumes the ability. Marshal seize, Warlord, Diplomat, Assassin, Thief, Witch, Magician, Blackmailer, Spy, Emperor, Magistrate, Wizard, Abbot, and Armory stay usable until the action completes.
+- Expand and collapse controls use ASCII `v` and `^` so TTS fonts that cannot draw ▾/▴ still show a label. Build `2027-01-02.1` is shown on the Setup Hub and UI picker.
+
 ## Unreleased — Magistrate warrant rules
 
 - Signed warrants stay face-down when the warranted character is called. The Magistrate may reveal the warrant only after that player pays to build, and confiscation is optional.
