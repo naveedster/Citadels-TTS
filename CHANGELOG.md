@@ -7,6 +7,7 @@ Steam Workshop: [Citadels (Scripted setup)](https://steamcommunity.com/sharedfil
 - Removed the 0.5s HUD height poll. Visibility and layout now refresh only when something changes, with a Lua-side attribute cache so identical `UI.setAttribute` writes are skipped. Idle HUD `setAttribute` traffic dropped from 108 calls/second to 0 in the harness.
 - Compact ribbon shows the current ability and unique-district buttons on the bar next to End, with short labels. Targeting, Blackmail Reveal/Pass, and Abbot income open a centred draggable popup instead of expanding the drawer. Card and Pill layouts keep their in-panel pickers.
 - Abbot Collect is consumed only after gold is transferred or a tied richest player is chosen. Spending gold later in the turn can make Collect available. Income and Collect are independent. Income asks for a gold/card combination, including School of Magic as religious. Cardinal is unchanged.
+- Bug and Feature sit on the last row of every HUD layout and theme that shows them. Debug, timer, and bot controls keep their current order.
 
 ## Unreleased — Magistrate warrant rules
 

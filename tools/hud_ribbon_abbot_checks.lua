@@ -159,6 +159,31 @@ check('ribbon ability buttons live on the bar XML', HUD.buildRibbonXml('rb_', 'm
 check('ribbon targeting popup exists', layouts:find('rb_pnlTargetPopup', 1, true) ~= nil)
 check('ribbon drawer no longer holds targeting', HUD.buildRibbonXml('rb_', 'medieval'):find('ribbonTarget', 1, true) == nil)
 
+local function lastIndex(hay, needle)
+    local last = nil
+    local start = 1
+    while true do
+        local i = hay:find(needle, start, true)
+        if not i then return last end
+        last = i
+        start = i + 1
+    end
+end
+local function feedbackIsLast(xml, afterNeedle)
+    local feedback = lastIndex(xml, 'btnBugReport')
+    local feature = lastIndex(xml, 'btnFeatureIdea')
+    local marker = lastIndex(xml, afterNeedle)
+    return feedback and feature and marker and feedback > marker and feature > marker
+end
+check('card feedback is the last row', feedbackIsLast(HUD.buildCardXml('', 'medieval'), 'txtStatus')
+    and feedbackIsLast(HUD.buildCardXml('md_', 'modern'), 'txtStatus'))
+check('ribbon feedback is the last drawer row', feedbackIsLast(HUD.buildRibbonXml('rb_', 'medieval'), 'btnBotsToggle')
+    and feedbackIsLast(HUD.buildRibbonXml('rbmd_', 'modern'), 'btnBotsToggle'))
+check('pill feedback is the last details row', feedbackIsLast(HUD.buildPillXml('pl_', 'medieval'), 'btnBotsToggle')
+    and feedbackIsLast(HUD.buildPillXml('plmd_', 'modern'), 'btnBotsToggle'))
+check('debug stays above feedback', lastIndex(HUD.buildCardXml('', 'medieval'), 'togDebug')
+    < lastIndex(HUD.buildCardXml('', 'medieval'), 'btnBugReport'))
+
 -- Ribbon layout: ability buttons visible, targeting opens popup, drawer stays closed.
 HUD.prefs.Red = { layout = 'ribbon', theme = 'medieval' }
 HUD.ribbonDrawer.Red = false

@@ -1910,7 +1910,7 @@ HUD.MIRROR_IDS = {
     'btnBotDiffG_Red','btnBotDiffG_Green','btnBotDiffG_Blue','btnBotDiffG_White',
     'btnBotDiffG_Pink','btnBotDiffG_Yellow','btnBotDiffG_Orange','btnBotDiffG_Purple',
     'btnBotDiffEasyG','btnBotDiffNormalG','btnBotDiffHardG','togBotFlavorG',
-    'hudSec1','hudSec2','hudSec3','hudRowRoundCrown',
+    'hudSec1','hudSec2','hudSec3','hudSecFeedback','hudRowRoundCrown',
 }
 HUD.MIRROR_ATTRS = {
     active=true, colors=true, color=true, text=true, isOn=true,
@@ -2368,14 +2368,9 @@ end
 function HUD.xmlTools(prefix, pal)
     local x = function(id) return HUD.xid(prefix, id) end
     return table.concat({
-        '<VerticalLayout id="', x('hudSec1'), '" spacing="3" preferredHeight="43" flexibleHeight="0" childForceExpandHeight="false">',
+        '<VerticalLayout id="', x('hudSec1'), '" spacing="3" preferredHeight="18" flexibleHeight="0" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
         '<Toggle id="', x('togDebug'), '" fontSize="9" color="#FF8888" onValueChanged="onDebugToggle" tooltip="Enable verbose console logging for testing. WARNING: the scripting console is visible to ALL players — do not use in real games as it reveals secret information like character choices.">🔧 Debug Logging (test only — spoils secrets!)</Toggle>',
-        '</HorizontalLayout>',
-        '<HorizontalLayout spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">',
-        '<Text fontSize="10" color="', pal.muted, '" preferredWidth="64" flexibleWidth="0" alignment="MiddleLeft" tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>',
-        '<Button id="', x('btnBugReport'), '" fontSize="9" textColor="#F5ECD7" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
-        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
         '</HorizontalLayout></VerticalLayout>',
         '<VerticalLayout id="', x('hudSec2'), '" spacing="3" preferredHeight="64" flexibleHeight="0" childForceExpandHeight="false">',
         '<HorizontalLayout spacing="6" preferredHeight="18" flexibleHeight="0">',
@@ -2431,6 +2426,17 @@ function HUD.xmlTools(prefix, pal)
     })
 end
 
+function HUD.xmlFeedback(prefix, pal)
+    local x = function(id) return HUD.xid(prefix, id) end
+    return table.concat({
+        '<HorizontalLayout id="', x('hudSecFeedback'), '" spacing="4" preferredHeight="22" flexibleHeight="0" childForceExpandWidth="false">',
+        '<Text fontSize="10" color="', pal.muted, '" preferredWidth="64" flexibleWidth="0" alignment="MiddleLeft" tooltip="Bug reports and feature ideas go to our GitHub Issues page.">Feedback:</Text>',
+        '<Button id="', x('btnBugReport'), '" fontSize="9" textColor="#F5ECD7" colors="', pal.btnWarn, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnBugReport" tooltip="Dump game state to Notebook + chat, then open our GitHub bug form (no tokens used).">🐛  Bug</Button>',
+        '<Button id="', x('btnFeatureIdea'), '" fontSize="9" textColor="', pal.textColor or '#FFFFFF', '" colors="', pal.btnSecondary, '" preferredHeight="22" flexibleHeight="0" flexibleWidth="1" onClick="onBtnFeatureIdea" tooltip="Prepare a feature-idea draft in Notebook + chat, then open our GitHub feature form.">💡  Feature</Button>',
+        '</HorizontalLayout>',
+    })
+end
+
 function HUD.xmlActions(prefix, pal, compact)
     local x = function(id) return HUD.xid(prefix, id) end
     local h = compact and 28 or 32
@@ -2482,6 +2488,7 @@ function HUD.buildCardXml(prefix, theme)
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         HUD.xmlTargeting(prefix, pal),
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="40" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
+        HUD.xmlFeedback(prefix, pal),
         '</VerticalLayout></Panel></Panel>',
     })
 end
@@ -2524,6 +2531,7 @@ function HUD.buildRibbonXml(prefix, theme)
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="32" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
         HUD.xmlTools(prefix, pal),
+        HUD.xmlFeedback(prefix, pal),
         '</VerticalLayout></Panel></Panel>',
         '<Panel id="', x('pnlTargetPopup'), '" width="340" height="280" anchorMin="0.5 0.5" anchorMax="0.5 0.5" pivot="0.5 0.5" offsetXY="0 20" color="', pal.body, '" allowDragging="true" restrictDraggingToParentBounds="true" returnToOriginalPositionWhenReleased="false" visibility="HudHidden">',
         '<VerticalLayout spacing="4" padding="8 8 8 8" childAlignment="UpperCenter" childForceExpandHeight="false">',
@@ -2562,6 +2570,7 @@ function HUD.buildPillXml(prefix, theme)
         '<Text id="', x('txtGold'), '" fontSize="10" color="', pal.gold, '" alignment="MiddleCenter" preferredHeight="20" flexibleHeight="0">Gold: —</Text>',
         '<Text id="', x('txtStatus'), '" fontSize="11" color="', pal.status, '" alignment="MiddleCenter" preferredHeight="36" flexibleHeight="0">Configure the Setup Hub, then press Start Game.</Text>',
         HUD.xmlTools(prefix, pal),
+        HUD.xmlFeedback(prefix, pal),
         '</VerticalLayout></Panel>',
         '</VerticalLayout></Panel></Panel>',
     })
@@ -2678,6 +2687,7 @@ function hudApply()
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec1'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec2'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'hudSec3'), full)
+            HUD.setVis(HUD.xid(variant.prefix, 'hudSecFeedback'), full)
             HUD.setVis(HUD.xid(variant.prefix, 'txtMode'), full)
         elseif variant.layout == 'ribbon' then
             local targeting = hudIsActive('pnlTarget') or hudIsActive('pnlTargetPlayer')
@@ -2737,7 +2747,7 @@ function HUD.refreshPillDock()
     end
     if expanded then
         local goldH = tonumber(HUD.cachedAttr('txtGold', 'preferredHeight', 20)) or 20
-        local detailsH = goldH + 16 + 36 + 43 + 64 + 26 + 18
+        local detailsH = goldH + 16 + 36 + 18 + 64 + 26 + 22 + 21
         if hudIsActive('pnlBotsGame') then detailsH = detailsH + 212 end
         pcall(function() UI.setAttribute('pl_pillDetails', 'preferredHeight', tostring(detailsH)) end)
         pcall(function() UI.setAttribute('plmd_pillDetails', 'preferredHeight', tostring(detailsH)) end)
@@ -2816,7 +2826,7 @@ end
 function HUD.refreshRibbonDrawer()
     local goldH = tonumber(HUD.cachedAttr('txtGold', 'preferredHeight', 20)) or 20
     local h = 16 + 16 + 3 + 16 + 3 + goldH + 3 + 32
-    h = h + 43 + 3 + 64 + 3 + 26
+    h = h + 18 + 3 + 64 + 3 + 26 + 3 + 22
     if hudIsActive('pnlBotsGame') then h = h + 212 end
     if HUD.ribbonDrawerHeight ~= h then
         HUD.ribbonDrawerHeight = h
@@ -14087,12 +14097,13 @@ end
 HUD_BODY_MIN = 220
 HUD_BODY_ROWS = {
     { 'txtPhase', 18 }, { 'hudRowRoundCrown', 16 }, { 'txtMode', 16 },
-    { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 43 },
+    { 'txtTurn', 30 }, { 'btnStart', 36 }, { 'hudSec1', 18 },
     { 'btnReady', 36 }, { 'btnGold', 32 }, { 'btnDraw', 32 }, { 'btnEnd', 32 },
     { 'txtTurnTimer', 20 }, { 'hudSec2', 64 }, { 'txtGold', 20 },
     { 'btnAbility', 32 }, { 'btnAbility2', 32 }, { 'btnUniqueAbility', 30 },
     { 'btnDistrictLab', 30 }, { 'btnDistrictMuseum', 30 }, { 'btnDistrictArmory', 30 },
     { 'pnlTarget', 142 }, { 'pnlTargetPlayer', 258 }, { 'txtStatus', 40 },
+    { 'hudSecFeedback', 22 },
 }
 HUD_BODY_SPACING, HUD_BODY_PADDING = 3, 8 + 8 + 4   -- spacing, top+bottom+slack
 
