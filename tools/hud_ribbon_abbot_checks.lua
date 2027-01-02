@@ -249,6 +249,9 @@ for _, guid in ipairs(playerChars) do
     setupTurn(guid, 'Red')
     G.crownIndex = 2
     if guid == GUID.marshal then
+        G.cityNames.Blue = { Tavern = true }
+        G.citySize.Blue = 1
+        G.gold.Red = 4
         onBtnAbility2({ color = 'Red' })
     else
         onBtnAbility({ color = 'Red' })
@@ -406,7 +409,11 @@ for _, row in ipairs(cancelCases) do
     if row.name == 'Abbot richest' then
         G.gold = { Red = 2, Blue = 6, Green = 6 }
     else
-        G.gold = { Red = 2, Blue = 6, Green = 5 }
+        G.gold = { Red = 4, Blue = 6, Green = 5 }
+    end
+    if row.name == 'Marshal' then
+        G.cityNames.Blue = { Tavern = true }
+        G.citySize.Blue = 1
     end
     if row.button == 'ability2' then
         onBtnAbility2({ color = 'Red' })
@@ -450,7 +457,8 @@ check('expand glyphs are ASCII', HUD.buildRibbonXml('rb_', 'medieval'):find('>v<
     and HUD.buildPillXml('pl_', 'medieval'):find('>v</Button>', 1, true) ~= nil)
 check('no blank triangle glyphs in HUD XML', HUD.buildLayoutsXml():find('▾', 1, true) == nil
     and HUD.buildLayoutsXml():find('▴', 1, true) == nil)
-check('build label is defined', BUILD_ID == '2027-01-02.1' and BUILD_LABEL:find(BUILD_ID, 1, true) ~= nil)
+check('build label is defined', type(BUILD_ID) == 'string' and BUILD_ID:match('^%d%d%d%d%-%d%d%-%d%d%.%d+$') ~= nil
+    and BUILD_LABEL:find(BUILD_ID, 1, true) ~= nil)
 check('UI picker shows build label', HUD.buildPickerXml('', 'medieval'):find(BUILD_LABEL, 1, true) ~= nil)
 
 if fails > 0 then
