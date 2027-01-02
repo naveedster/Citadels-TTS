@@ -29,8 +29,8 @@
 -- ============================================================
 
 -- Bump BUILD_ID on every pull request. Shown in the Setup Hub, UI picker, and load log.
-BUILD_ID = '2027-01-02.2'
-BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random first crown'
+BUILD_ID = '2027-01-02.3'
+BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random crown, Marshal picker'
 
 -- ------------------------------------------------------------
 --  GUIDs
@@ -8645,14 +8645,15 @@ function hideTargetPanels()
 end
 
 -- Rebuild the player target panel dynamically based on current players
-function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
+function showPlayerPicker(prompt, mode, excludeSelf, excludeColor, includeFn)
     G.targeting = mode
     -- Build the player list
     G.targetPlayerList = {}
     for _, c in ipairs(G.players) do
         local skipSelf = excludeSelf and c == G.currentColor
         local skipOther = excludeColor and c == excludeColor
-        if not skipSelf and not skipOther then
+        local skipFilter = includeFn and not includeFn(c)
+        if not skipSelf and not skipOther and not skipFilter then
             table.insert(G.targetPlayerList, c)
         end
     end
@@ -8677,6 +8678,47 @@ function showPlayerPicker(prompt, mode, excludeSelf, excludeColor)
     UI.setAttribute('pnlTargetPlayer', 'active', 'true')
     btn('btnAbility', false); btn('btnAbility2', false)
     if HUD.syncTargetingHud then HUD.syncTargetingHud() end
+end
+
+-- Marshal: districts in target's city the Marshal may seize (cost <= 3 after
+-- Beautify, not the Keep, not a duplicate of one in the Marshal's city).
+-- Empty when the target is the Bishop or has a completed city.
+function marshalSeizableDistricts(marshalColor, target)
+    local out = {}
+    if not target or target == marshalColor or target == G.bishopColor then return out end
+    if (G.citySize[target] or 0) >= cityThreshold() then return out end
+    local myCity = G.cityNames[marshalColor] or {}
+    for name,_ in pairs(G.cityNames[target] or {}) do
+        if DISTRICT_DATA[name] and name ~= 'Keep' and not myCity[name]
+           and BOT.rank8BuildingCost(target, name) <= 3 then
+            table.insert(out, name)
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- Opens the Marshal player picker showing only players with something the
+-- Marshal can actually seize (and afford). Returns false if nobody qualifies.
+function showMarshalPicker(player)
+    local me = player.color
+    local gold = G.gold[me] or 0
+    local function seizable(c)
+        for _, name in ipairs(marshalSeizableDistricts(me, c)) do
+            if BOT.rank8MarshalPay(c, name) <= gold then return true end
+        end
+        return false
+    end
+    local any = false
+    for _, c in ipairs(G.players) do
+        if c ~= me and seizable(c) then any = true; break end
+    end
+    if not any then
+        logTo(me, 'MARSHAL: No player has a district you can seize right now. Your Seize is not used.')
+        return false
+    end
+    showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true, nil, seizable)
+    return true
 end
 
 -- Show the player-picker panel repurposed as a district-type picker.
@@ -9849,13 +9891,13 @@ function handleRankPick(player, rank)
         if not mTarget then return end
         if mTarget == G.bishopColor then
             logTo(player.color,'Cannot target the Bishop\'s districts! Choose a different player.')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         -- Cannot seize from a completed city
         if (G.citySize[mTarget] or 0) >= cityThreshold() then
             logTo(player.color, mTarget..'\'s city is complete — Marshal cannot seize from a completed city!')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         -- Build list of target's districts with building cost ≤ 3, excluding Keep
@@ -9877,7 +9919,7 @@ function handleRankPick(player, rank)
         table.sort(eligible)
         if #eligible == 0 then
             logTo(player.color, mTarget..' has no districts costing 3 or less that you can seize! Choose a different player.')
-            showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+            showMarshalPicker(player)
             return
         end
         G.seizeTarget = mTarget
@@ -11520,7 +11562,7 @@ function onBtnAbility2(player)
 
     elseif guid == GUID.marshal then
         if G.seizeUsed then logTo(player.color,'Already seized a district this turn!'); return end
-        showPlayerPicker('MARSHAL: Seize a district from which player?', 'marshal_target', true)
+        showMarshalPicker(player)
 
     elseif guid == GUID.artist then
         -- Ability 2 for artist: same as ability 1 (second beautify)
