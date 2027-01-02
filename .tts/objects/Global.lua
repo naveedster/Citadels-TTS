@@ -29,8 +29,8 @@
 -- ============================================================
 
 -- Bump BUILD_ID on every pull request. Shown in the Setup Hub, UI picker, and load log.
-BUILD_ID = '2027-01-02.1'
-BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs'
+BUILD_ID = '2027-01-02.2'
+BUILD_LABEL = 'Build '..BUILD_ID..' - HUD, cancel, glyphs, random first crown'
 
 -- ------------------------------------------------------------
 --  GUIDs
@@ -4606,8 +4606,12 @@ function startGame()
         table.insert(G.players,color)
         G.gold[color]=0; G.citySize[color]=0; G.cityScore[color]=0; G.cityTypes[color]={}
     end
-    G.crownIndex=1
+    -- First crown goes to a random seated player.
+    G.crownIndex=math.random(1, math.max(1, #G.players))
     G.crownMovedThisRound=false
+    if G.players[G.crownIndex] then
+        printToAll('👑  '..G.players[G.crownIndex]..' randomly receives the crown to start.', {1,0.85,0.3})
+    end
     G.cityNames={}
 
     -- Move physical crown to the starting crowned player
@@ -17743,5 +17747,5 @@ function onLoad(saved_data)
     if setupHubApplyTab then setupHubApplyTab() end
     if hudShowPickerForSeated then hudShowPickerForSeated() end
     if BOT and BOT.refreshDifficultyUI then BOT.refreshDifficultyUI() end
-    log('[Citadels] loaded. '..BUILD_LABEL..'. Workshop homes snapshotted for Reset Table. Configure the cast, then Start Game.')
+    log('loaded. '..BUILD_LABEL..'. Workshop homes snapshotted for Reset Table. Configure the cast, then Start Game.')
 end
